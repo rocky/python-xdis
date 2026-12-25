@@ -105,6 +105,29 @@ def get_cache_size_313(opname: str) -> int:
 _get_cache_size_313 = get_cache_size_313
 
 
+def get_relative_jump_target(opname: str, offset: int, arg: int, opc) -> int:
+    """Return the offset that the relative jump instruction ``opname`` at
+    ``offset`` goes to. This is for Python 3.10 and later, where ``arg`` counts
+    instructions rather than bytes.
+    """
+    version_tuple = opc.version_tuple
+
+    # In 3.11 relative jumps can go backwards. The direction is in the opcode name.
+    if "JUMP_BACKWARD" in opname or (
+        "END_ASYNC_FOR" in opname and version_tuple >= (3, 14)
+    ):
+        arg = -arg
+
+    # A jump is relative to the end of the instruction's inline cache entries.
+    if version_tuple >= (3, 13):
+        arg += get_cache_size_313(opname)
+    elif version_tuple >= (3, 12) and opname in ("FOR_ITER", "SEND"):
+        # The other 3.12 jumps have no cache entries.
+        arg += 1
+
+    return offset + 2 + arg * 2
+
+
 def findlabels(code: bytes, opc):
     if opc.version_tuple < (3, 10) or IS_GRAAL:
         return findlabels_pre_310(code, opc)
@@ -120,16 +143,7 @@ def findlabels_310(code: bytes, opc):
     for offset, op, arg in unpack_opargs_bytecode_310(code, opc):
         if arg is not None:
             if op in opc.JREL_OPS:
-                if opc.version_tuple >= (3, 11) and opc.opname[op] in (
-                    "JUMP_BACKWARD",
-                    "JUMP_BACKWARD_NO_INTERRUPT",
-                ):
-                    arg = -arg
-                label = offset + 2 + arg * 2
-                # in 3.13 we have to add total cache offsets to label
-                if opc.version_tuple >= (3, 13):
-                    cachesize = _get_cache_size_313(opc.opname[op])
-                    label += 2 * cachesize
+                label = get_relative_jump_target(opc.opname[op], offset, arg, opc)
             elif op in opc.JABS_OPS:
                 label = arg * 2
             else:
