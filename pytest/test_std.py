@@ -24,6 +24,7 @@ from xdis import (
     opcodes,
     write_bytecode_file,
 )
+from xdis.version_info import PythonImplementation
 
 if PYTHON_VERSION_TRIPLE >= (3, 2):
     if pytest.__version__ >= "3.2.0":
@@ -157,6 +158,44 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
     #     expected = EXPECTED_CODE_INFO + '\n' + expected_dis + '\n'
     #     print("\n".split(expected)expected)
     #     assert actual == expected
+
+    @pytest.mark.parametrize(
+        "version, load_size, nop_size", [((3, 5), 3, 1), ((3, 12), 2, 2)]
+    )
+    def test_instruction_constructor(version, load_size, nop_size):
+        api = dis.make_std_api(version, PythonImplementation.CPython)
+        load = api.Instruction(
+            api.opmap["LOAD_CONST"], "LOAD_CONST", 0, 42, "42", 0, 1, False
+        )
+        assert load.has_arg is True
+        assert load.optype == "const"
+        assert load.inst_size == load_size
+        assert load.positions is None
+
+        nop = api.Instruction(
+            api.opmap["NOP"], "NOP", None, None, "", load_size, None, True
+        )
+        assert nop.has_arg is False
+        assert nop.inst_size == nop_size
+
+    def test_instruction_extended_fields():
+        inst = dis.Instruction(
+            dis.opmap["LOAD_CONST"],
+            "LOAD_CONST",
+            256,
+            42,
+            "42",
+            0,
+            1,
+            False,
+            positions=(1, 1, 0, 2),
+            inst_size=4,
+            has_extended_arg=True,
+        )
+        assert inst.positions == (1, 1, 0, 2)
+        assert inst.inst_size == 4
+        assert inst.has_extended_arg is True
+        assert dis.Instruction(*inst) == inst
 
     def test_get_instructions():
         # opc = get_opcode_module(PYTHON_VERSION_TRIPLE, PYTHON_IMPLEMENTATION)
