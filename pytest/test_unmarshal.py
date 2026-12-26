@@ -1,13 +1,16 @@
 """Lossless Python 2 interned strings and context-sensitive references."""
 
 import io
+import os.path as osp
 from struct import pack
 
 import pytest
-from xdis.load import load_module_from_file_object
-from xdis.magics import by_version, magic2int
+from xdis.codetype.code313rust import Code313Rust
+from xdis.load import load_module, load_module_from_file_object
+from xdis.magics import by_version, int2magic, magic2int
 from xdis.marsh import dumps
 from xdis.unmarshal import VersionIndependentUnmarshaller, load_code
+from xdis.version_info import PythonImplementation
 
 
 def string_record(tag, value):
@@ -123,3 +126,98 @@ def test_python27_pyc_keeps_interned_bytecode_and_text_metadata(code_tag):
     restored = load_code(dumped, magic2int(by_version["2.7"]), code_objects={})
     assert restored.co_code == expected
     assert restored.co_names == code.co_names
+
+
+def _build_cpython_312_pyc(
+    code_type=b"c",
+    code_bytes_tag=b"s",
+    consts_tag=b"(",
+    pep552_flags=0,
+):
+    # Minimal valid CPython 3.12 module code object:
+    # RESUME 0 (0x97 0x00), LOAD_CONST 0 (0x64 0x00), RETURN_VALUE (0x53 0x00)
+    co_code = b"\x97\x00\x64\x00\x53\x00"
+    if consts_tag in (b")", b"\xa9"):
+        consts = consts_tag + b"\x01N"
+    else:
+        consts = consts_tag + pack("<I", 1) + b"N"
+    empty_tuple = b"(" + pack("<I", 0)
+    empty_bytes = b"s" + pack("<I", 0)
+    filename = b"u" + pack("<I", 8) + b"<string>"
+    name = b"u" + pack("<I", 8) + b"<module>"
+    body = (
+        code_type
+        + pack("<IiIII", 0, 0, 0, 1, 0)
+        + code_bytes_tag
+        + pack("<I", len(co_code))
+        + co_code
+        + consts
+        + empty_tuple  # co_names
+        + empty_tuple  # co_localsplusnames
+        + empty_bytes  # co_localspluskinds
+        + filename  # co_filename
+        + name  # co_name
+        + name  # co_qualname
+        + pack("<i", 1)  # co_firstlineno
+        + empty_bytes  # co_linetable
+        + empty_bytes  # co_exceptiontable
+    )
+    header = int2magic(3531) + pack("<III", pep552_flags, 0, 0)
+    return header + body
+
+
+@pytest.mark.parametrize(
+    "code_type, code_bytes_tag, consts_tag, pep552_flags",
+    (
+        (b"c", b"s", b"(", 0),
+        (b"c", b"\xf3", b")", 0),
+        (b"c", b"s", b"\xa9", 1),
+        (b"\xe3", b"\xf3", b"\xa9", 0),
+    ),
+    ids=("marshal-v2-c", "unflagged-c-small-tuple", "hash-header-c", "standard-e3"),
+)
+def test_cpython_312_unflagged_code_not_misclassified_as_rustpython(
+    tmp_path, code_type, code_bytes_tag, consts_tag, pep552_flags
+):
+    pyc_bytes = _build_cpython_312_pyc(
+        code_type=code_type,
+        code_bytes_tag=code_bytes_tag,
+        consts_tag=consts_tag,
+        pep552_flags=pep552_flags,
+    )
+    pyc_path = tmp_path / "cpython312_sample.pyc"
+    pyc_path.write_bytes(pyc_bytes)
+
+    version, _ts, magic_int, code, impl, *_ = load_module(str(pyc_path))
+    assert version == (3, 12, 0)
+    assert magic_int == 3531
+    assert impl == PythonImplementation.CPython
+    assert code.co_filename == "<string>"
+    assert code.co_name == "<module>"
+    assert code.co_consts == (None,)
+    assert code.co_code == b"\x97\x00\x64\x00\x53\x00"
+
+
+def test_rustpython_313_with_3531_magic_still_detected():
+    fixture = osp.join(
+        osp.dirname(osp.abspath(__file__)),
+        "..",
+        "test",
+        "bytecode_rust-40-313",
+        "00_return_return_bug.rustpython-313.pyc",
+    )
+    with open(fixture, "rb") as fp:
+        raw = fp.read()
+    pyc_with_3531 = int2magic(3531) + raw[4:]
+    _version, _ts, magic_int, code, impl, *_ = load_module_from_file_object(
+        io.BytesIO(pyc_with_3531), filename="rust313_3531.pyc"
+    )
+    assert magic_int == 35310
+    assert impl == PythonImplementation.RustPython
+    assert isinstance(code, Code313Rust)
+
+
+def test_magic_3531_invalid_code_type_raises_import_error():
+    bad_pyc = int2magic(3531) + pack("<III", 0, 0, 0) + b"?" * 40
+    with pytest.raises(ImportError, match="Ill-formed bytecode file"):
+        load_module_from_file_object(io.BytesIO(bad_pyc), filename="bad3531.pyc")
