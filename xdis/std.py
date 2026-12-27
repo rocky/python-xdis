@@ -53,6 +53,7 @@ import sys
 from xdis.bytecode import Bytecode as _Bytecode, get_optype
 from xdis.cross_dis import (
     code_info as _code_info,
+    instruction_size,
     op_has_argument,
     pretty_flags as _pretty_flags,
     show_code as _show_code,
@@ -127,8 +128,8 @@ class _StdApi:
               positions
             """
 
-            def __init__(
-                self,
+            def __new__(
+                cls,
                 opcode,
                 opname,
                 arg,
@@ -138,16 +139,15 @@ class _StdApi:
                 starts_line,
                 is_jump_target,
                 positions=None,
-                **kwargs
-            ) -> None:
-                has_args = op_has_argument(opcode, self.opc)
-                if "has_args" in kwargs:
-                    assert has_args == kwargs.pop("has_args")
-                optype = get_optype(opcode, self.opc)
-                if "optype" in kwargs:
-                    assert optype == kwargs.pop("has_args")
-
-                super().__init(
+                optype=None,
+                has_arg=None,
+                inst_size=None,
+                *args,
+                **kwargs,
+            ):
+                # Instruction is a named tuple, so its fields must be set at creation.
+                return super().__new__(
+                    cls,
                     opcode,
                     opname,
                     arg,
@@ -157,12 +157,14 @@ class _StdApi:
                     starts_line,
                     is_jump_target,
                     positions,
-                    optype=optype,
-                    has_args=has_args,
-                    **kwargs
+                    get_optype(opcode, opc) if optype is None else optype,
+                    op_has_argument(opcode, opc) if has_arg is None else has_arg,
+                    instruction_size(opcode, opc) if inst_size is None else inst_size,
+                    *args,
+                    **kwargs,
                 )
-                self.opc = opc
 
+        Instruction.opc = opc
         self.Instruction = Instruction
 
     def _print(self, x: str, file=None) -> None:
