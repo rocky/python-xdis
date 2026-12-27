@@ -206,6 +206,33 @@ def load_module(
         )
 
 
+def _is_rustpython_313_with_3531_magic(fp, code_start: int) -> bool:
+    """Return True if a magic_int 3531 stream has RustPython 3.13 code layout.
+
+    CPython 3.12 and RustPython 3.13 (0.4.0+) share magic_int 3531. CPython 3.12
+    usually writes TYPE_CODE | FLAG_REF (0xe3) at offset 0x10, while RustPython
+    writes plain TYPE_CODE (b"c"). Valid CPython 3.12 bytecode (such as marshal
+    version <= 2 or unflagged root code objects) can also start with b"c", so
+    inspect the CPython 3.12 code header before reclassifying as 35310.
+    """
+    fp.seek(code_start)
+    # 1 (type) + 20 (5 uint32/int32 counts/flags) + 1 (co_code type) + 4 (co_code len)
+    header = fp.read(26)
+    if not header or header[0] != 0x63:
+        return False
+    if len(header) < 26:
+        return True
+    argcount, posonly, _kwonly, _stacksize, _flags = unpack("<IiIII", header[1:21])
+    if 0 <= posonly <= argcount and (header[21] & 0x7F) == 0x73:
+        code_len = unpack("<I", header[22:26])[0]
+        if code_len % 2 == 0:
+            fp.seek(code_start + 26 + code_len)
+            consts_type = fp.read(1)
+            if len(consts_type) == 1 and (consts_type[0] & 0x7F) in (0x28, 0x29):
+                return False
+    return True
+
+
 def load_module_from_file_object(
     fp,
     filename="<unknown>",
@@ -229,17 +256,12 @@ def load_module_from_file_object(
         magic_int = magic2int(magic)
 
         if magic_int == 3531:
-            # this magic int is used for both 3.12 and 3.13Rust!
-            # Disambiguate using the fact that CPython 3.13 stores 0xe3
-            # "c" | 0x80 at offoset 0x10 while RustPython uses "c" (no 0x80).
-            fp.seek(0x10)
-            code_type = fp.read(1)
-            if code_type == b'c':
-                # Is RustPython 3.13 using CPython's 3.12 magic number.
+            # This magic int is used for both CPython 3.12 and RustPython 3.13.
+            header_pos = fp.tell()
+            if _is_rustpython_313_with_3531_magic(fp, header_pos + 12):
+                # RustPython 3.13 using CPython's 3.12 magic number.
                 magic_int = 35310
-            else:
-                assert code_type == b'\xe3', "Expecting magic int 3531 to have a code type b'0x63 or b'0x33' at offset 0x10"
-            fp.seek(0x04)
+            fp.seek(header_pos)
 
         # For reasons I don't understand, PyPy 3.2 stores a magic
         # of '0'...  The two values below are for Python 2.x and 3.x respectively
