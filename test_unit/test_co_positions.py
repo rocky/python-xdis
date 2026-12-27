@@ -22,3 +22,23 @@ def test_co_positions_matches_cpython():
         + [(20, 22, 4, 26)] * 5
         + [(23, 23, 4, 10)]
     )
+
+
+def test_graalpy_co_positions():
+    """Verify Code311Graal.co_positions() decodes GraalPy srcOffsetTable positions."""
+    path = osp.join(
+        osp.dirname(__file__),
+        "..",
+        "test",
+        "bytecode_graal312",
+        "01_call_function.graalpy312.pyc",
+    )
+    co = load_module(path)[3]
+    function = next(c for c in code_objects(co) if c.co_name == "cmp_to_key")
+    assert list(function.co_positions()) == (
+        [(20, 22, 4, 26)] * 5
+        + [(20, 20, 12, 18)]
+        + [(20, 22, 4, 26)] * 3
+        + [(23, 23, 4, 10)] * 2
+        + [(0, 0, 0, 0)]
+    )

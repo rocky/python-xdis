@@ -93,8 +93,12 @@ class SourceMap:
             # print(f"op_len: {op_len}") # debug
 
             try:
-                start_line, start_column = self._next_line_and_column()
-                end_line, end_column = self._next_line_and_column()
+                start_line, start_column = self._next_line_and_column(
+                    start_line, start_column
+                )
+                end_line, end_column = self._next_line_and_column(
+                    start_line, start_column
+                )
             except EOFError:
                 # FIXME: We made a mistake somewhere.
                 break
@@ -107,7 +111,7 @@ class SourceMap:
                 self.endColumnMap[i] = end_column
             offset += op_len
 
-    def _next_line_and_column(self) -> Tuple[int, int]:
+    def _next_line_and_column(self, line: int, column: int) -> Tuple[int, int]:
         """
         Get the (line, column) pair delta from self.source_table.
 
@@ -127,16 +131,16 @@ class SourceMap:
         self.source_table_pos += 1
         v = _to_signed(b)
         if v == NEXT_LINE:
-            self.next_line += 1
-            self.next_column = 0
+            line += 1
+            column = 0
         elif v == NEXT_LINES:
-            self.next_line += self._get_num()
-            self.next_column = 0
+            line += self._get_num()
+            column = 0
         else:
             # reset to before the byte we consumed
             self.source_table_pos = old_pos
-        self.next_column += self._get_num()
-        return self.next_line, self.next_column
+        column += self._get_num()
+        return line, column
 
     def _get_num(self) -> int:
         """
