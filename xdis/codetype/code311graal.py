@@ -182,4 +182,21 @@ class Code311Graal(Code311):
         return parse_linetable(self.co_linetable, self.co_firstlineno)
 
     def co_positions(self):
-        return parse_location_entries(self.co_linetable, self.co_firstlineno)
+        from xdis.lineoffsets_graal import SourceMap
+        from xdis.op_imports import get_opcode_module
+        from xdis.version_info import PythonImplementation
+
+        opc = get_opcode_module(self.version_triple, PythonImplementation.Graal)
+        source_map = SourceMap(self, opc)
+        bytecode = self.co_code
+        offset = 0
+        n = len(bytecode)
+        while offset < n:
+            op = bytecode[offset]
+            yield (
+                source_map.startLineMap[offset],
+                source_map.endLineMap[offset],
+                source_map.startColumnMap[offset],
+                source_map.endColumnMap[offset],
+            )
+            offset += opc.arg_counts[op] + 1
