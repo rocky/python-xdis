@@ -370,11 +370,12 @@ def parse_positions(linetable: bytes, first_lineno: int):
             if position_entry.no_line_flag:
                 yield (None, None, None, None)
             else:
+                column, endcolumn = position_entry.column, position_entry.endcolumn
                 yield (
                     computed_line,
                     computed_line + position_entry.num_lines,
-                    position_entry.column,
-                    position_entry.endcolumn,
+                    None if column < 0 else column,
+                    None if endcolumn < 0 else endcolumn,
                 )
 
 
@@ -481,4 +482,4 @@ class Code311(Code310):
         return parse_linetable(self.co_linetable, self.co_firstlineno)
 
     def co_positions(self):
-        return parse_location_entries(self.co_linetable, self.co_firstlineno)
+        return parse_positions(self.co_linetable, self.co_firstlineno)
