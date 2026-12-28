@@ -448,7 +448,11 @@ def write_bytecode_file(
     if allow_native and isinstance(code_obj, types.CodeType):
         fp.write(marshal.dumps(code_obj))
     else:
-        code_sequence = xdis.marsh.dumps(code_obj, python_version=version_tuple)
+        code_sequence = xdis.marsh.dumps(
+            code_obj,
+            python_version=version_tuple,
+            is_pypy=magic_int in PYPY3_MAGICS,
+        )
         if isinstance(code_sequence, str):
             # Python 1.x uses code strings, not bytes. To get this into bytes needed by
             # fp.write, encode the string using 'latin-1' and 'unicode_escape' to convert escape sequences
