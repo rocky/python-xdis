@@ -87,6 +87,9 @@ class _StdApi:
         self.EXTENDED_ARG = opc.EXTENDED_ARG
         self.HAVE_ARGUMENT = opc.HAVE_ARGUMENT
 
+        # Bytecode.__init__() has a parameter named opc, which hides the one here.
+        std_opc = opc
+
         class Bytecode(_Bytecode):
             """The bytecode operations in a piece of code
 
@@ -100,7 +103,7 @@ class _StdApi:
                 self, x, first_line=None, current_offset=None, opc=None
             ) -> None:
                 if opc is None:
-                    opc = _std_api.opc
+                    opc = std_opc
                 _Bytecode.__init__(
                     self,
                     x,
@@ -222,7 +225,7 @@ class _StdApi:
             code,
             timestamp=None,
             out=file,
-            python_implementation=self.python_version_tuple,
+            python_implementation=self.python_implementation,
         )
 
     def get_instructions(self, x):

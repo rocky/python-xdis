@@ -24,6 +24,7 @@ from xdis import (
     opcodes,
     write_bytecode_file,
 )
+from xdis.load import load_module
 from xdis.version_info import PythonImplementation
 
 if PYTHON_VERSION_TRIPLE >= (3, 2):
@@ -212,6 +213,50 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
         assert (
             api24_tup.opmap == api24_float.opmap
         ), "Can get std_api using a floating-point number"
+
+    @pytest.mark.parametrize(
+        "version, implementation, filename, expected",
+        [
+            (
+                (3, 11),
+                PythonImplementation.CPython,
+                "bytecode_3.11/pydisasm-example.pyc",
+                "PRECALL",
+            ),
+            (
+                (2, 7),
+                PythonImplementation.CPython,
+                "bytecode_2.7/02_complex.pyc",
+                "STORE_NAME",
+            ),
+            (
+                (3, 8),
+                PythonImplementation.PyPy,
+                "bytecode_pypy38/10_fstring.py.pypy38.pyc",
+                "LOOKUP_METHOD",
+            ),
+        ],
+    )
+    def test_std_api_other_version(
+        version, implementation, filename, expected, stream_fixture
+    ):
+        """The opcodes are those of the version asked for, not the running one."""
+        path = os.path.join(os.path.dirname(__file__), "..", "test", filename)
+        code = load_module(path)[3]
+        api = dis.make_std_api(version, implementation)
+
+        instructions = list(api.get_instructions(code))
+        assert expected in [inst.opname for inst in instructions]
+        for inst in instructions:
+            assert inst.opname == api.opname[inst.opcode]
+
+        api.dis(code, file=stream_fixture)
+        assert expected in stream_fixture.getvalue()
+
+        stream_fixture.seek(0)
+        stream_fixture.truncate()
+        api.disassemble(code, file=stream_fixture)
+        assert expected in stream_fixture.getvalue()
 
     def test_findlinestarts():
         actual = list(dis.findlinestarts(TEST_CODE))
