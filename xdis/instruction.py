@@ -334,8 +334,9 @@ class Instruction(NamedTuple):
             # linking operands to tables.
             if asm_format == "asm":
                 if self.is_jump() and self.argrepr is not None:
-                    assert self.argrepr.startswith("to ")
-                    jump_target = self.argrepr[len("to ") :]
+                    # "to <offset>", or "from <offset>" for a 3.14+ END_ASYNC_FOR
+                    prefix, jump_target = self.argrepr.split()
+                    assert prefix in ("to", "from")
                     fields.append("L" + jump_target)
                 elif self.optype in indexed_operand:
                     fields.append(repr(self.arg))

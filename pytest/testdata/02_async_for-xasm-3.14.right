@@ -1,0 +1,164 @@
+# Source code size mod 2**32: 247 bytes
+
+# Method Name:       a
+# Filename:          simple_source/bug35/02_async_for.py
+# Argument count:    2
+# Position-only argument count: 0
+# Keyword-only arguments: 0
+# Number of locals:  2
+# Stack size:        4
+# Flags:             0x00000083 (COROUTINE | NEWLOCALS | OPTIMIZED)
+# First Line:        1
+# Constants:
+#    0: None
+# Varnames:
+#	b, c
+# Positional arguments:
+#	b, c
+
+  1:
+            RETURN_GENERATOR
+            POP_TOP
+            RESUME               0
+
+  2:
+            LOAD_FAST_BORROW     1 (c)
+            GET_AITER
+L10:
+            GET_ANEXT
+            LOAD_CONST           0 (None)
+L14:
+            SEND                 L24 (to 24)
+            YIELD_VALUE          1
+            RESUME               3
+            JUMP_BACKWARD_NO_INTERRUPT L14 (to 14)
+L24:
+            END_SEND
+            NOT_TAKEN
+            STORE_FAST           0 (b)
+
+  3:
+            JUMP_BACKWARD        L10 (to 10)
+
+  2:
+            CLEANUP_THROW
+            JUMP_BACKWARD_NO_INTERRUPT L24 (to 24)
+            END_ASYNC_FOR        L24 (from 24)
+            LOAD_CONST           0 (None)
+            RETURN_VALUE
+            CALL_INTRINSIC_1     3 (INTRINSIC_STOPITERATION_ERROR)
+            RERAISE              1
+
+
+# Method Name:       foo
+# Filename:          simple_source/bug35/02_async_for.py
+# Argument count:    1
+# Position-only argument count: 0
+# Keyword-only arguments: 0
+# Number of locals:  2
+# Stack size:        4
+# Flags:             0x00000083 (COROUTINE | NEWLOCALS | OPTIMIZED)
+# First Line:        7
+# Constants:
+#    0: None
+# Names:
+#    0: Done
+# Varnames:
+#	X, i
+# Positional arguments:
+#	X
+# Local variables:
+#    1: i
+
+  7:
+            RETURN_GENERATOR
+            POP_TOP
+            RESUME               0
+
+  8:
+            LOAD_FAST_BORROW     0 (X)
+            GET_AITER
+L10:
+            GET_ANEXT
+            LOAD_CONST           0 (None)
+L14:
+            SEND                 L24 (to 24)
+            YIELD_VALUE          1
+            RESUME               3
+            JUMP_BACKWARD_NO_INTERRUPT L14 (to 14)
+L24:
+            END_SEND
+            NOT_TAKEN
+            STORE_FAST           1 (i)
+
+  9:
+            JUMP_BACKWARD        L10 (to 10)
+
+  8:
+            CLEANUP_THROW
+            JUMP_BACKWARD_NO_INTERRUPT L24 (to 24)
+            END_ASYNC_FOR        L24 (from 24)
+
+ 10:
+            LOAD_FAST            0 (X)
+            GET_AITER
+L44:
+            GET_ANEXT
+            LOAD_CONST           0 (None)
+L48:
+            SEND                 L60 (to 60)
+            YIELD_VALUE          1
+            RESUME               3
+            JUMP_BACKWARD_NO_INTERRUPT L48 (to 48)
+L58:
+            CLEANUP_THROW
+L60:
+            END_SEND
+            NOT_TAKEN
+            STORE_FAST           1 (i)
+
+ 11:
+            JUMP_BACKWARD        L44 (to 44)
+
+ 10:
+            END_ASYNC_FOR        L58 (from 58)
+
+ 12:
+            LOAD_GLOBAL          0 (Done)
+            RAISE_VARARGS        1 (exception instance)
+            CALL_INTRINSIC_1     3 (INTRINSIC_STOPITERATION_ERROR)
+            RERAISE              1
+
+
+# Method Name:       <module>
+# Filename:          simple_source/bug35/02_async_for.py
+# Argument count:    0
+# Position-only argument count: 0
+# Keyword-only arguments: 0
+# Number of locals:  0
+# Stack size:        1
+# Flags:             0x00000000 (0x0)
+# First Line:        1
+# Constants:
+#    0: <code object at 0xdeadbeef0001, line 1
+#    1: <code object at 0xdeadbeef0001, line 7
+#    2: None
+# Names:
+#    0: a
+#    1: foo
+
+  0:
+            RESUME               0
+
+  1:
+            LOAD_CONST           0 (<code object at 0xdeadbeef0001, line 1)
+            MAKE_FUNCTION
+            STORE_NAME           0 (a)
+
+  7:
+            LOAD_CONST           1 (<code object at 0xdeadbeef0001, line 7)
+            MAKE_FUNCTION
+            STORE_NAME           1 (foo)
+            LOAD_CONST           2 (None)
+            RETURN_VALUE
+
