@@ -34,6 +34,7 @@ from xdis.codetype import Code2, Code3, Code15
 from xdis.unmarshal import (
     FLAG_REF,
     TYPE_ASCII,
+    TYPE_ASCII_INTERNED,
     TYPE_BINARY_COMPLEX,
     TYPE_BINARY_FLOAT,
     TYPE_CODE,
@@ -42,6 +43,7 @@ from xdis.unmarshal import (
     TYPE_ELLIPSIS,
     TYPE_FALSE,
     TYPE_FLOAT,
+    TYPE_FROZENDICT,
     TYPE_FROZENSET,
     TYPE_INT,
     TYPE_INT64,
@@ -54,6 +56,7 @@ from xdis.unmarshal import (
     TYPE_SET,
     TYPE_SHORT_ASCII,
     TYPE_SHORT_ASCII_INTERNED,
+    TYPE_SLICE,
     TYPE_SMALL_TUPLE,
     TYPE_STOPITER,
     TYPE_STRING,
@@ -64,6 +67,21 @@ from xdis.unmarshal import (
     long,
 )
 from xdis.version_info import PYTHON_VERSION_TRIPLE, version_tuple_to_str
+
+# Bits of code.co_flags that say what the variables of a code object are.
+CO_OPTIMIZED = 0x01
+CO_VARARGS = 0x04
+CO_VARKEYWORDS = 0x08
+
+# The kind of a variable, in the bytes that go with the "localsplus" names of a
+# code object. Since Python 3.11; see Include/internal/pycore_code.h.
+CO_FAST_ARG_POS = 0x02  # The CO_FAST_ARG_... bits are since 3.14.
+CO_FAST_ARG_KW = 0x04
+CO_FAST_ARG_VAR = 0x08
+CO_FAST_HIDDEN = 0x10  # since 3.12
+CO_FAST_LOCAL = 0x20
+CO_FAST_CELL = 0x40
+CO_FAST_FREE = 0x80
 
 # NOTE: This module is used in the Python3 interpreter, but also by
 # the "sandboxed" process.  It must work for Python2 as well.
@@ -78,7 +96,7 @@ except ImportError:
 
 
 class _Marshaller:
-    """Python marshalling routine that runs in Python 2 and Python 3.
+    """Marshalling routine for the format used before Python 3.4.
     We also extend to allow for xdis Code15, Code2, and Code3 types and instances.
     """
 
@@ -94,13 +112,11 @@ class _Marshaller:
     ) -> None:
         self._write = writefunc
         self.collection_order = collection_order
-        self.intern_objects: dict[Any, int] = {}
-        self.intern_consts: dict[Any, int] = {}
         self.is_pypy = is_pypy
         self.python_version = python_version
         self.reference_objects = reference_objects
 
-    def dump(self, x, flag_ref: int = 0) -> None:
+    def dump(self, x) -> None:
         if (
             isinstance(x, types.CodeType)
             and PYTHON_VERSION_TRIPLE[:2] != self.python_version[:2]
@@ -109,7 +125,7 @@ class _Marshaller:
                 f"code type passed for version {version_tuple_to_str()} but we are running version {self.python_version}"
             )
         try:
-            self.dispatch[type(x)](self, x, flag_ref)
+            self.dispatch[type(x)](self, x)
         except KeyError:
             if isinstance(x, Code3):
                 self.dispatch[Code3](self, x)
@@ -128,14 +144,6 @@ class _Marshaller:
                 else:
                     raise ValueError("unmarshallable object")
             func(self, x)
-
-    # FIXME: Handle interned versions of dump_ascii, dump_short_ascii
-    def dump_ascii(self, s: str) -> None:
-        self._write(TYPE_ASCII)
-        self.w_long(len(s))
-        self._write(s)
-
-    dispatch[TYPE_ASCII] = dump_ascii
 
     def dump_binary_complex(self, x) -> None:
         write = self._write
@@ -195,7 +203,7 @@ class _Marshaller:
 
     dispatch[Code15] = dump_code15
 
-    def dump_code2(self, x, _) -> None:
+    def dump_code2(self, x) -> None:
         # Careful here: many Python 2 code objects are strings,
         # but Python 3 marshaling, by default, will dump strings as
         # unicode. Force marsaling this type as string.
@@ -236,48 +244,24 @@ class _Marshaller:
 
     # FIXME: will probably have to adjust similar to how we
     # adjusted dump_code2
-    def dump_code3(self, code, flag_ref: int = 0) -> None:
-        if flag_ref:
-            self._write(chr(ord(TYPE_CODE) | flag_ref))
-
-            # The way marshal works for 3.4 (up to ....?)
-            # The first object is always None. Supposedly that
-            # object is to be filled in by the code at the end,
-            # but by filling in "None" first, that gets used should
-            # there be other instances of None. Seems like a bug,
-            # but this is Python after all
-            self.intern_consts[None] = 0
-
-            # This is probably wrong. We are off by one in
-            # intern_objects.
-            self.intern_objects[code] = len(self.intern_objects)
-
-        else:
-            self._write(TYPE_CODE)
-
+    def dump_code3(self, code) -> None:
+        self._write(TYPE_CODE)
         self.w_long(code.co_argcount)
-        if hasattr(code, "co_posonlyargcount"):
-            self.w_long(code.co_posonlyargcount)
         self.w_long(code.co_kwonlyargcount)
-        if self.python_version < (3, 11):
-            self.w_long(code.co_nlocals)
+        self.w_long(code.co_nlocals)
         self.w_long(code.co_stacksize)
         self.w_long(code.co_flags)
         self.dump(code.co_code)
-        self.dump(code.co_consts, flag_ref)
-        self.dump_names(code.co_names, flag_ref)
-        self.dump_names(code.co_varnames, flag_ref)
-        self.dump_names(code.co_freevars, flag_ref)
-        self.dump_names(code.co_cellvars, flag_ref)
-        self.dump_filename(code.co_filename, flag_ref)
-        self.dump_name(code.co_name, flag_ref)
+        self.dump(code.co_consts)
+        self.dump(code.co_names)
+        self.dump(code.co_varnames)
+        self.dump(code.co_freevars)
+        self.dump(code.co_cellvars)
+        self.dump_unicode(code.co_filename)
+        self.dump_unicode(code.co_name)
         self.w_long(code.co_firstlineno)
 
-        # 3.10 and greater uses co_linetable.
-        linetable = (
-            code.co_linetable if hasattr(code, "co_linetable") else code.co_lnotab
-        )
-        self.dump_linetable(linetable)
+        self.dump_string(code.co_lnotab)
 
     dispatch[Code3] = dump_code3
 
@@ -300,7 +284,7 @@ class _Marshaller:
         for each in collection:
             self.dump(each)
 
-    def dump_complex(self, x, _) -> None:
+    def dump_complex(self, x) -> None:
         write = self._write
         write(TYPE_COMPLEX)
         s = repr(x.real)
@@ -342,18 +326,7 @@ class _Marshaller:
     dispatch[float] = dump_float
     dispatch[TYPE_BINARY_FLOAT] = dump_float
 
-    def dump_filename(self, path, flag_ref: int = 0) -> None:
-        if flag_ref:
-            # After Python 3.4 which adds the ref flag and ASCII marshal types..
-            if len(path) < 256:
-                self.dump_short_ascii(path)
-            else:
-                self.dump_ascii(path)
-        else:
-            # Python 3.0 .. 3.4...
-            self.dump_unicode(path)
-
-    def dump_frozenset(self, fs: frozenset, flag_ref: int = 0) -> None:
+    def dump_frozenset(self, fs: frozenset) -> None:
         """
         Save marshalled version of frozenset fs.
         """
@@ -363,12 +336,6 @@ class _Marshaller:
         dispatch[frozenset] = dump_frozenset
     except NameError:
         pass
-
-    def dump_linetable(self, s) -> None:
-        type_code = TYPE_STRING if self.python_version < (3, 5) else TYPE_UNICODE
-        self._write(type_code)
-        self.w_long(len(s))
-        self._write(s)
 
     def w_long(self, x: int) -> None:
         a = chr(x & 0xFF)
@@ -384,74 +351,20 @@ class _Marshaller:
         self.w_long(x)
         self.w_long(x >> 32)
 
-    def dump_name(self, name: str, flag_ref: int) -> None:
-        if flag_ref:
-            if len(name) < 256:
-                self.dump_short_ascii_interned(name)
-            else:
-                self.dump_ascii(name)
-        else:
-            self.dump_unicode(name)
-
-    def dump_names(self, names, flag_ref: int) -> None:
-        n = len(names)
-        if flag_ref:
-
-            # We have reference objects. Has "names" already been seen as a reference object?
-            if names in self.intern_objects:
-                # It has, so just write the reference and return.
-                self._write(TYPE_REF)
-                self.w_long(self.intern_objects[names])
-                return
-
-            if n < 256:
-                is_reference = names in self.reference_objects
-                type_code = (
-                    chr(ord(TYPE_SMALL_TUPLE) | FLAG_REF)
-                    if is_reference
-                    else TYPE_SMALL_TUPLE
-                )
-                self._write(type_code)
-                self._write(chr(n))
-                if is_reference:
-                    self.intern_objects[names] = len(self.intern_objects)
-
-            else:
-                self._write(chr(ord(TYPE_TUPLE) | FLAG_REF))
-                self.w_long(n)
-
-            for name in names:
-                self.dump_short_ascii_interned(name)
-        else:
-            self._write(TYPE_TUPLE)
-            self.w_long(n)
-            for name in names:
-                self.dump(name)
-
-    def dump_none(self, _, flag_ref: int) -> None:
+    def dump_none(self, _) -> None:
         self._write(TYPE_NONE)
-        # In Python 3.4 .. ? None appears always as the first
-        # constant.
-        if flag_ref and self.intern_consts.get(None, -1) == -1:
-            self.intern_consts[None] = len(self.intern_consts)
 
     dispatch[type(None)] = dump_none
 
-    def dump_int(self, value: int, flag_ref: int = 0) -> None:
-        if flag_ref:
-            if (ref := self.intern_consts.get(value, None)) is not None:
-                self.dump_ref(ref)
-                return
-            n = len(self.intern_consts)
-            self.intern_consts[value] = n
-
-        y = value >> 31
-        if y and y != -1:
-            self._write(chr(ord(TYPE_INT64) | flag_ref))
+    def dump_int(self, value: int) -> None:
+        if -(1 << 31) <= value < (1 << 31):
+            self._write(TYPE_INT)
+            self.w_long(value)
+        elif -(1 << 63) <= value < (1 << 63):
+            self._write(TYPE_INT64)
             self.w_long64(value)
         else:
-            self._write(chr(ord(TYPE_INT) | flag_ref))
-            self.w_long(value)
+            self.dump_long(value)
 
     dispatch[int] = dump_int
 
@@ -484,10 +397,6 @@ class _Marshaller:
     else:
         dispatch[long] = dump_long  # noqa
 
-    def dump_ref(self, ref: int) -> None:
-        self._write(TYPE_REF)
-        self.w_long(ref)
-
     def dump_set(self, s: set[Any]) -> None:
         """
         Save marshalled version of set s.
@@ -500,50 +409,6 @@ class _Marshaller:
         self._write(chr(x & 0xFF))
         self._write(chr((x >> 8) & 0xFF))
 
-    def dump_short_ascii(self, short_ascii: str) -> None:
-        self._write(chr(ord(TYPE_SHORT_ASCII) | FLAG_REF))
-        # FIXME: check len(x)?
-        self._write(chr(len(short_ascii)))
-        self._write(short_ascii)
-
-    dispatch[TYPE_SHORT_ASCII] = dump_short_ascii
-
-    def dump_short_ascii_interned(self, short_ascii: str) -> None:
-        """
-        Used when the length of an ASCII string is less than 255
-        characters. This is used in Python 3.4 and later.
-        """
-        if (ref := self.intern_consts.get(short_ascii, None)) is not None:
-            self.dump_ref(ref)
-            return
-
-        self._write(chr(ord(TYPE_SHORT_ASCII_INTERNED) | FLAG_REF))
-        self._write(chr(len(short_ascii)))
-        self._write(short_ascii)
-        n = len(self.intern_objects)
-        self.intern_objects[short_ascii] = n
-
-    dispatch[TYPE_ASCII] = dump_ascii
-
-    def dump_small_tuple(self, tuple_value, flag_ref: int) -> None:
-        """
-        Used when the length of a tuple has is less than 255
-        items. This is used in Python 3.4 and later.
-        """
-        if flag_ref:
-            if (ref := self.intern_objects.get(tuple_value, None)) is not None:
-                self.dump_ref(ref)
-                return
-            n = len(self.intern_objects)
-            self.intern_objects[tuple_value] = n
-
-        self._write(TYPE_SMALL_TUPLE)
-        self._write(chr(len(tuple_value)))
-        for item in tuple_value:
-            self.dump(item, FLAG_REF)
-
-    dispatch[TYPE_SMALL_TUPLE] = dump_small_tuple
-
     def dump_stopiter(self, x) -> None:
         if x is not StopIteration:
             raise ValueError("unmarshallable object")
@@ -551,11 +416,8 @@ class _Marshaller:
 
     dispatch[type(StopIteration)] = dump_stopiter
 
-    def dump_string(self, s, flag_ref: int = 0) -> None:
-        # Python 3.11 seems to add the object ref flag bit for strings.
-        if self.python_version >= (3, 11):
-            type_code = chr(ord(TYPE_STRING) | flag_ref)
-        if (3, 0) <= self.python_version < (3, 11):
+    def dump_string(self, s) -> None:
+        if self.python_version >= (3, 0):
             type_code = TYPE_STRING
         else:
             # Python 2.x.
@@ -569,13 +431,7 @@ class _Marshaller:
     dispatch[bytes] = dump_string
     dispatch[bytearray] = dump_string
 
-    def dump_tuple(self, tuple_object: tuple, flag_ref: int = 0) -> None:
-
-        n = len(tuple_object)
-        if self.python_version >= (3, 4) and n < 256:
-            self.dump_small_tuple(tuple_object, flag_ref)
-            return
-
+    def dump_tuple(self, tuple_object: tuple) -> None:
         type_code = TYPE_TUPLE
         self._write(type_code)
         self.w_long(len(tuple_object))
@@ -586,7 +442,7 @@ class _Marshaller:
     dispatch[TYPE_TUPLE] = dump_tuple
     dispatch[TYPE_LIST] = dump_tuple
 
-    def dump_unicode(self, s, flag_ref: int = 0) -> None:
+    def dump_unicode(self, s) -> None:
         if self.python_version < (2, 0):
             type_code = TYPE_STRING
         elif (2, 0) <= self.python_version < (3, 0):
@@ -595,14 +451,8 @@ class _Marshaller:
             type_code = TYPE_INTERNED if s in self.reference_objects else TYPE_STRING
         else:
             type_code = TYPE_UNICODE
-
-        if flag_ref:
-            if (ref := self.intern_objects.get(s, None)) is not None:
-                self.dump_ref(ref)
-                return
-            n = len(self.intern_objects)
-            self.intern_objects[s] = n
-            type_code = chr(ord(type_code) | flag_ref)
+            if isinstance(s, str):
+                s = s.encode("utf-8", "surrogatepass")
 
         self._write(type_code)
         self.w_long(len(s))
@@ -614,6 +464,261 @@ class _Marshaller:
         dispatch[str] = dump_unicode
     else:
         dispatch[unicode] = dump_unicode  # noqa
+
+
+class _RefMarshaller:
+    """Marshalling routine for the format used since Python 3.4.
+
+    Any object can be written with FLAG_REF set. The reader numbers these
+    objects in the order in which they start, and a later TYPE_REF stands for the
+    object with that number. So the numbering here has to follow every FLAG_REF
+    that is written.
+    """
+
+    def __init__(
+        self,
+        python_version: tuple,
+        is_pypy: bool | None = None,
+        collection_order={},
+        reference_objects=set(),
+    ) -> None:
+        self.buffer = bytearray()
+        self.python_version = python_version
+        self.is_pypy = is_pypy
+        self.collection_order = collection_order
+        self.reference_objects = reference_objects
+        # Maps the id of an object to its reference number. The objects are kept
+        # in a list too, so that an id cannot be used again while we are writing.
+        self.ref_index: dict[int, int] = {}
+        self.ref_objects: list = []
+
+    def w_byte(self, value: int) -> None:
+        self.buffer.append(value)
+
+    def w_long(self, value: int) -> None:
+        self.buffer += (value & 0xFFFFFFFF).to_bytes(4, "little")
+
+    def w_type(self, type_code: str, flag_ref: int = 0) -> None:
+        self.buffer.append(ord(type_code) | flag_ref)
+
+    def w_sized(self, type_code: str, flag_ref: int, data: bytes) -> None:
+        self.w_type(type_code, flag_ref)
+        self.w_long(len(data))
+        self.buffer += data
+
+    def dump(self, x, interned: bool = False) -> None:
+        """Write object `x`. `interned` is set for strings used as a name."""
+        if x is None:
+            self.w_type(TYPE_NONE)
+        elif x is StopIteration:
+            self.w_type(TYPE_STOPITER)
+        elif x is Ellipsis:
+            self.w_type(TYPE_ELLIPSIS)
+        elif x is True:
+            self.w_type(TYPE_TRUE)
+        elif x is False:
+            self.w_type(TYPE_FALSE)
+        elif (ref := self.ref_index.get(id(x))) is not None:
+            self.w_type(TYPE_REF)
+            self.w_long(ref)
+        else:
+            self.dump_object(x, self.add_reference(x), interned)
+
+    def add_reference(self, x) -> int:
+        """Return FLAG_REF, and number `x`, unless `x` is known to have been
+        read without that flag."""
+        try:
+            is_known = x in self.reference_objects
+        except TypeError:
+            # Unhashable. xdis.unmarshal keeps the objects that have FLAG_REF in
+            # a set, so it cannot read these with that flag.
+            return 0
+        if self.ref_objects and self.reference_objects and not is_known:
+            return 0
+        self.ref_index[id(x)] = len(self.ref_objects)
+        self.ref_objects.append(x)
+        return FLAG_REF
+
+    def dump_object(self, x, flag_ref: int, interned: bool) -> None:
+        if isinstance(x, int):
+            self.dump_int(x, flag_ref)
+        elif isinstance(x, float):
+            self.w_type(TYPE_BINARY_FLOAT, flag_ref)
+            self.buffer += struct.pack("<d", x)
+        elif isinstance(x, complex):
+            self.w_type(TYPE_BINARY_COMPLEX, flag_ref)
+            self.buffer += struct.pack("<dd", x.real, x.imag)
+        elif isinstance(x, str):
+            self.dump_str(x, flag_ref, interned)
+        elif isinstance(x, (bytes, bytearray)):
+            self.w_sized(TYPE_STRING, flag_ref, x)
+        elif isinstance(x, tuple):
+            self.dump_tuple(x, flag_ref)
+        elif isinstance(x, list):
+            self.w_type(TYPE_LIST, flag_ref)
+            self.w_long(len(x))
+            for item in x:
+                self.dump(item)
+        elif isinstance(x, (set, frozenset)):
+            self.dump_set(x, flag_ref)
+        elif isinstance(x, slice):
+            self.w_type(TYPE_SLICE, flag_ref)
+            self.dump(x.start)
+            self.dump(x.stop)
+            self.dump(x.step)
+        elif isinstance(x, (Code3, types.CodeType)):
+            self.dump_code(x, flag_ref)
+        elif type(x).__name__ in ("frozendict", "FrozenDictPrePython315"):
+            self.dump_items(TYPE_FROZENDICT, x, flag_ref)
+        elif isinstance(x, dict):
+            self.dump_items(TYPE_DICT, x, flag_ref)
+        else:
+            raise ValueError("unmarshallable object")
+
+    def dump_int(self, x: int, flag_ref: int) -> None:
+        if -(1 << 31) <= x < (1 << 31):
+            self.w_type(TYPE_INT, flag_ref)
+            self.w_long(x)
+            return
+
+        self.w_type(TYPE_LONG, flag_ref)
+        digits = []
+        rest = abs(int(x))
+        while rest:
+            digits.append(rest & 0x7FFF)
+            rest >>= 15
+        self.w_long(len(digits) if x > 0 else -len(digits))
+        for digit in digits:
+            self.buffer += digit.to_bytes(2, "little")
+
+    def dump_str(self, x: str, flag_ref: int, interned: bool) -> None:
+        if not x.isascii():
+            type_code = TYPE_INTERNED if interned else TYPE_UNICODE
+            self.w_sized(type_code, flag_ref, x.encode("utf-8", "surrogatepass"))
+        elif len(x) < 256:
+            type_code = TYPE_SHORT_ASCII_INTERNED if interned else TYPE_SHORT_ASCII
+            self.w_type(type_code, flag_ref)
+            self.w_byte(len(x))
+            self.buffer += x.encode("ascii")
+        else:
+            type_code = TYPE_ASCII_INTERNED if interned else TYPE_ASCII
+            self.w_sized(type_code, flag_ref, x.encode("ascii"))
+
+    def dump_tuple(self, x: tuple, flag_ref: int, interned: bool = False) -> None:
+        if len(x) < 256:
+            self.w_type(TYPE_SMALL_TUPLE, flag_ref)
+            self.w_byte(len(x))
+        else:
+            self.w_type(TYPE_TUPLE, flag_ref)
+            self.w_long(len(x))
+        for item in x:
+            self.dump(item, interned)
+
+    def dump_set(self, x: set | frozenset, flag_ref: int) -> None:
+        self.w_type(TYPE_FROZENSET if isinstance(x, frozenset) else TYPE_SET, flag_ref)
+        self.w_long(len(x))
+        # Keep the order that the elements were read in. The elements themselves
+        # come from `x`, because equal sets, like {1} and {True}, share one order.
+        elements = {element: element for element in x}
+        order = self.collection_order.get(x, x) if isinstance(x, frozenset) else x
+        for element in order:
+            self.dump(elements[element])
+
+    def dump_items(self, type_code: str, x, flag_ref: int) -> None:
+        self.w_type(type_code, flag_ref)
+        for key, value in x.items():
+            self.dump(key)
+            self.dump(value)
+        self.w_type(TYPE_NULL)
+
+    def dump_names(self, names: tuple) -> None:
+        if (ref := self.ref_index.get(id(names))) is not None:
+            self.w_type(TYPE_REF)
+            self.w_long(ref)
+        else:
+            self.dump_tuple(names, self.add_reference(names), interned=True)
+
+    def dump_code(self, code, flag_ref: int) -> None:
+        if (
+            isinstance(code, types.CodeType)
+            and PYTHON_VERSION_TRIPLE[:2] != self.python_version[:2]
+        ):
+            raise RuntimeError(
+                f"code type passed for version {version_tuple_to_str()} but we are writing version {self.python_version}"
+            )
+        # PyPy kept the older layout in 3.11.
+        has_localsplus = self.python_version >= (3, 11) and not self.is_pypy
+
+        self.w_type(TYPE_CODE, flag_ref)
+        self.w_long(code.co_argcount)
+        if self.python_version >= (3, 8):
+            self.w_long(code.co_posonlyargcount)
+        self.w_long(code.co_kwonlyargcount)
+        if not has_localsplus:
+            self.w_long(code.co_nlocals)
+        self.w_long(code.co_stacksize)
+        self.w_long(code.co_flags)
+        self.dump(code.co_code)
+        self.dump(tuple(code.co_consts))
+        self.dump_names(tuple(code.co_names))
+        if has_localsplus:
+            names, kinds = self.localsplus(code)
+            self.dump_names(names)
+            self.dump(kinds)
+        else:
+            self.dump_names(tuple(code.co_varnames))
+            self.dump_names(tuple(code.co_freevars))
+            self.dump_names(tuple(code.co_cellvars))
+        self.dump(code.co_filename)
+        self.dump(code.co_name, interned=True)
+        if self.python_version >= (3, 11):
+            self.dump(code.co_qualname, interned=True)
+        self.w_long(code.co_firstlineno)
+        # 3.10 and greater uses co_linetable.
+        self.dump(
+            code.co_linetable if self.python_version >= (3, 10) else code.co_lnotab
+        )
+        if has_localsplus:
+            self.dump(code.co_exceptiontable)
+
+    def localsplus(self, code) -> tuple[tuple, bytes]:
+        """Return the names of all variables of `code`, and a byte with the
+        CO_FAST_... flags for each of them. Python 3.11 and later store these
+        instead of co_varnames, co_cellvars and co_freevars.
+        """
+        varnames = tuple(code.co_varnames)
+        cells = tuple(name for name in code.co_cellvars if name not in varnames)
+        freevars = tuple(code.co_freevars)
+
+        positional = code.co_argcount
+        args = positional + code.co_kwonlyargcount
+        kinds = bytearray()
+        for i, name in enumerate(varnames):
+            kind = CO_FAST_LOCAL
+            if name in code.co_cellvars:
+                kind |= CO_FAST_CELL
+            if not code.co_flags & CO_OPTIMIZED:
+                # Outside of a function, only the variables of an inlined
+                # comprehension are fast locals.
+                kind |= CO_FAST_HIDDEN
+            if self.python_version >= (3, 14):
+                if i < code.co_posonlyargcount:
+                    kind |= CO_FAST_ARG_POS
+                elif i < positional:
+                    kind |= CO_FAST_ARG_POS | CO_FAST_ARG_KW
+                elif i < args:
+                    kind |= CO_FAST_ARG_KW
+                elif i == args and code.co_flags & CO_VARARGS:
+                    kind |= CO_FAST_ARG_VAR | CO_FAST_ARG_POS
+                elif (
+                    i == args + bool(code.co_flags & CO_VARARGS)
+                    and code.co_flags & CO_VARKEYWORDS
+                ):
+                    kind |= CO_FAST_ARG_VAR | CO_FAST_ARG_KW
+            kinds.append(kind)
+        kinds += bytes([CO_FAST_CELL]) * len(cells)
+        kinds += bytes([CO_FAST_FREE]) * len(freevars)
+        return varnames + cells + freevars, bytes(kinds)
 
 
 class _NULL:
@@ -1195,11 +1300,18 @@ def dumps(
     python_version: tuple[int, ...] = PYTHON_VERSION_TRIPLE,
     is_pypy: bool | None = None,
 ) -> bytes | str:
-    buffer = []
     collection_order = x.collection_order if hasattr(x, "collection_order") else {}
     reference_objects = (
         x.reference_objects if hasattr(x, "reference_objects") else set()
     )
+    if python_version >= (3, 4):
+        writer = _RefMarshaller(
+            python_version, is_pypy, collection_order, reference_objects
+        )
+        writer.dump(x)
+        return bytes(writer.buffer)
+
+    buffer = []
     m = _Marshaller(
         buffer.append,
         python_version=python_version,
@@ -1207,8 +1319,7 @@ def dumps(
         collection_order=collection_order,
         reference_objects=reference_objects,
     )
-    flag_ref = FLAG_REF if python_version >= (3, 4) else 0
-    m.dump(x, flag_ref)
+    m.dump(x)
     if python_version:
         is_python3 = python_version >= (3, 0)
     else:
