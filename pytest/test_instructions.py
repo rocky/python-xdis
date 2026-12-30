@@ -64,6 +64,34 @@ def test_is_op_argval_matches_dis() -> None:
     assert cross == native
 
 
+@pytest.mark.skipif(
+    IS_PYPY or IS_GRAAL or PYTHON_VERSION_TRIPLE < (3, 12),
+    reason="CALL_INTRINSIC_1 and CALL_INTRINSIC_2 were added in CPython 3.12",
+)
+def test_call_intrinsic_argrepr_matches_dis() -> None:
+    module = compile(
+        "def generator():\n    yield\ndef generic[T: int](): pass", "<test>", "exec"
+    )
+
+    def intrinsics(get_instructions, code):
+        for inst in get_instructions(code):
+            if inst.opname.startswith("CALL_INTRINSIC_"):
+                yield inst.opname, inst.arg, inst.argrepr
+        for const in code.co_consts:
+            if hasattr(const, "co_code"):
+                yield from intrinsics(get_instructions, const)
+
+    opc = get_opcode_module(PYTHON_VERSION_TRIPLE, PYTHON_IMPLEMENTATION)
+    native = list(intrinsics(dis.get_instructions, module))
+    cross = list(intrinsics(lambda code: Bytecode(code, opc), module))
+
+    assert {opname for opname, _, _ in native} == {
+        "CALL_INTRINSIC_1",
+        "CALL_INTRINSIC_2",
+    }
+    assert cross == native
+
+
 def extended_arg_fn36() -> int:
     if __file__:
         return (
