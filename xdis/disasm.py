@@ -322,13 +322,17 @@ def disco_loop_asm_format(
             basename = co_name
         else:
             basename = m.group(1)
-        if basename != "module":
+        if co_name != "<module>":
             mapped_name = code_uniquify(basename, co.co_code)
-            co_name = mapped_name
             if mapped_name in fn_name_map:
-                # We can have two lambdas created that are the same
-                # but have different line numbers.
-                mapped_name += f"_{co.co_firstlineno!s}"
+                # Several lambdas on one line can share the same bytecode.
+                prefix = f"{mapped_name}_{co.co_firstlineno}"
+                mapped_name = prefix
+                suffix = 2
+                while mapped_name in fn_name_map:
+                    mapped_name = f"{prefix}_{suffix}"
+                    suffix += 1
+            co_name = mapped_name
         fn_name_map[mapped_name] = basename
         co.co_name = mapped_name
     elif co_name in fn_name_map:

@@ -5,7 +5,7 @@ from io import StringIO
 from typing import List
 
 import pytest
-from xdis import disassemble_file
+from xdis import codeType2Portable, disassemble_file, iscode
 from xdis.disasm import disco
 from xdis.version_info import IS_PYPY, PYTHON_VERSION_TRIPLE
 
@@ -43,6 +43,31 @@ def test_xasm_lambda_keeps_module_name():
     assert len(names) == 2
     assert names[0].startswith("lambda_0x")
     assert names[1] == "<module>"
+
+
+def test_xasm_duplicate_module_functions():
+    code = compile("def module(): return 1\ndef module(): return 2", "example.py", "exec")
+    out = StringIO()
+    disco(PYTHON_VERSION_TRIPLE[:2], code, None, out=out, asm_format="xasm")
+    names = re.findall(r"^# Method Name:\s+(\S+)", out.getvalue(), re.MULTILINE)
+    assert len(names) == 3
+    assert names[0] == "module"
+    assert names[1].startswith("module_0x")
+    assert names[2] == "<module>"
+
+
+def test_xasm_lambdas_sharing_bytecode_on_one_line():
+    code = compile("a, b, c = lambda: 1, lambda: 2, lambda: 3", "example.py", "exec")
+    portable = codeType2Portable(code)
+    consts = [codeType2Portable(c) if iscode(c) else c for c in code.co_consts]
+    lambdas = [c for c in consts if iscode(c)]
+    for item in lambdas:
+        item.co_code = lambdas[0].co_code
+    portable.co_consts = tuple(consts)
+    out = StringIO()
+    disco(PYTHON_VERSION_TRIPLE[:2], portable, None, out=out, asm_format="xasm")
+    names = re.findall(r"^# Method Name:\s+(\S+)", out.getvalue(), re.MULTILINE)
+    assert len(set(names)) == 4
 
 
 def run_check_disasm(test_tuple, function_to_test):
