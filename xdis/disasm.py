@@ -313,12 +313,6 @@ def disco_loop_asm_format(
                 opc, version_tuple, c_compat, real_out, fn_name_map, all_fns
             )
 
-            m = re.match(".* object <(.+)> at", str(c))
-            if m:
-                basename = m.group(1)
-                if basename != "module":
-                    mapped_name = code_uniquify(basename, c.co_code)
-                    c_compat.co_name = mapped_name
             c_compat.freeze()
             new_consts.append(c_compat)
         else:
