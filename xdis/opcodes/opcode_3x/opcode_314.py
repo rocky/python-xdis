@@ -134,7 +134,7 @@ jrel_op(loc,    "FOR_ITER",                                     70,     0,  1, c
 def_op(loc,     "GET_AWAITABLE",                                71,     1,  1)
 name_op(loc,    "IMPORT_FROM",                                  72,     1,  2)
 name_op(loc,    "IMPORT_NAME",                                  73,     2,  1)
-compare_op(loc, "IS_OP",                                        74,     2,  1)
+binary_op(loc,  "IS_OP",                                        74,     2,  1)
 jrel_op(loc,    "JUMP_BACKWARD",                                75,     0,  0, conditional=False)
 jrel_op(loc,    "JUMP_BACKWARD_NO_INTERRUPT",                   76,     0,  0, conditional=False)
 jrel_op(loc,    "JUMP_FORWARD",                                 77,     0,  0, conditional=False)

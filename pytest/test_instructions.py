@@ -40,6 +40,30 @@ def test_load_common_constant_argval_matches_dis() -> None:
     assert cross == native
 
 
+@pytest.mark.skipif(
+    IS_PYPY or IS_GRAAL or PYTHON_VERSION_TRIPLE < (3, 9),
+    reason="IS_OP was added in CPython 3.9",
+)
+def test_is_op_argval_matches_dis() -> None:
+    code = compile("a is b; a is not b", "<test>", "exec")
+
+    native = [
+        (inst.arg, inst.argval)
+        for inst in dis.get_instructions(code)
+        if inst.opname == "IS_OP"
+    ]
+    cross = [
+        (inst.arg, inst.argval)
+        for inst in Bytecode(
+            code, get_opcode_module(PYTHON_VERSION_TRIPLE, PYTHON_IMPLEMENTATION)
+        )
+        if inst.opname == "IS_OP"
+    ]
+
+    assert native == [(0, 0), (1, 1)]
+    assert cross == native
+
+
 def extended_arg_fn36() -> int:
     if __file__:
         return (
