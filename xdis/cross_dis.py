@@ -277,12 +277,17 @@ def op_has_argument(opcode: int, opc) -> bool:
     """
     Return True if `opcode` instruction has an operand.
     """
-    return (
-        opcode in opc.hasarg
-        if hasattr(opc, "hasarg")
-        and opc.python_implementation is PythonImplementation.RustPython
-        else opcode >= opc.HAVE_ARGUMENT
-    )
+    if hasattr(opc, "hasarg") and (
+        opc.python_implementation is PythonImplementation.RustPython
+        # In CPython 3.13, HAVE_ARGUMENT is 44, but opcode 44,
+        # WITH_EXCEPT_START, takes no operand. Like dis, use hasarg.
+        or (
+            opc.python_implementation is PythonImplementation.CPython
+            and opc.version_tuple[:2] == (3, 13)
+        )
+    ):
+        return opcode in opc.hasarg
+    return opcode >= opc.HAVE_ARGUMENT
 
 
 def pretty_flags(flags, python_implementation=PYTHON_IMPLEMENTATION) -> str:
