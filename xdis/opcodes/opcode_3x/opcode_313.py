@@ -520,10 +520,18 @@ def extended_format_CALL(opc, instructions) -> Tuple[str, Optional[int]]:
 ### update CALL_INTRINSIC_2 function
 opcode_312._intrinsic_2_descs.append("INTRINSIC_SET_TYPEPARAM_DEFAULT")
 
+FUNCTION_ATTR_FLAGS = ("defaults", "kwdefaults", "annotations", "closure")
+
+
+def format_SET_FUNCTION_ATTRIBUTE(flag: int) -> str:
+    return ", ".join(s for i, s in enumerate(FUNCTION_ATTR_FLAGS) if flag & (1 << i))
+
+
 ### update formatting
 opcode_arg_fmt = opcode_arg_fmt313 = {
     **opcode_312.opcode_arg_fmt312,
     **{"CALL": format_CALL_METHOD},
+    **{"SET_FUNCTION_ATTRIBUTE": format_SET_FUNCTION_ATTRIBUTE},
 }
 
 opcode_extended_fmt = opcode_extended_fmt313 = {

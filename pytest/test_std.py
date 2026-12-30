@@ -258,6 +258,38 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
         api.disassemble(code, file=stream_fixture)
         assert expected in stream_fixture.getvalue()
 
+    @pytest.mark.parametrize(
+        "version, filename, expected",
+        [
+            (
+                (3, 13),
+                "bytecode_3.13/03_func_params.pyc",
+                {1: "defaults", 2: "kwdefaults", 8: "closure"},
+            ),
+            (
+                (3, 14),
+                "bytecode_3.14/04_def_annotate.pyc",
+                {1: "defaults", 2: "kwdefaults", 8: "closure", 16: "annotate"},
+            ),
+        ],
+    )
+    def test_set_function_attribute_argrepr(version, filename, expected):
+        """SET_FUNCTION_ATTRIBUTE shows which function attribute is set,
+        as dis does."""
+        path = os.path.join(os.path.dirname(__file__), "..", "test", filename)
+        code = load_module(path)[3]
+        api = dis.make_std_api(version)
+
+        seen = {}
+        todo = [code]
+        while todo:
+            co = todo.pop()
+            todo.extend(c for c in co.co_consts if hasattr(c, "co_code"))
+            for inst in api.get_instructions(co):
+                if inst.opname == "SET_FUNCTION_ATTRIBUTE":
+                    seen[inst.arg] = inst.argrepr
+        assert seen == expected
+
     def test_findlinestarts():
         actual = list(dis.findlinestarts(TEST_CODE))
         actual_len = len(actual)
