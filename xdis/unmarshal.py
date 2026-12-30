@@ -472,11 +472,11 @@ class VersionIndependentUnmarshaller:
 
     def t_tuple(self, save_ref, bytes_for_s: bool = False):
         tuplesize = self.read_uint32()
-        ret = self.r_ref((), save_ref)
+        ret, i = self.r_ref_reserve((), save_ref)
         while tuplesize > 0:
             ret += (self.r_object(bytes_for_s=bytes_for_s),)
             tuplesize -= 1
-        return ret
+        return self.r_ref_insert(ret, i)
 
     def t_list(self, save_ref, bytes_for_s: bool = False):
         # FIXME: check me
@@ -835,7 +835,7 @@ class VersionIndependentUnmarshaller:
     # Since Python 3.4
     def t_object_reference(self, save_ref=None, bytes_for_s: bool = False):
         refnum = self.read_uint32()
-        if not (0 < refnum < len(self.intern_objects)):
+        if not (0 <= refnum < len(self.intern_objects)):
             return self.intern_objects[-1]
         return self.intern_objects[refnum]
 
