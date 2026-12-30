@@ -232,6 +232,7 @@ def disco_loop(
 
     while len(queue) > 0:
         co = queue.popleft()
+        queue.extend(c for c in co.co_consts if iscode(c))
         if not_filtered(co, methods):
             if co.co_name not in ("<module>", "?"):
                 real_out.write(
@@ -248,6 +249,7 @@ def disco_loop(
                     f"Bytecode is for {version_tuple[:2]}; Running:{PYTHON_VERSION_TRIPLE[:2]}"
                 )
                 dis.disassemble(co, lasti=-1, file=real_out)
+                continue
             elif (
                 is_unusual_bytecode
                 and hasattr(co, "graal_instr_str")
@@ -275,12 +277,6 @@ def disco_loop(
             ):
                 exception_table = format_exception_table(bytecode, version_tuple)
                 real_out.write(exception_table + "\n")
-
-        for c in co.co_consts:
-            if iscode(c):
-                queue.append(c)
-            pass
-        pass
 
 
 def code_uniquify(basename, co_code) -> str:

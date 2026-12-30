@@ -25,6 +25,16 @@ def disassemble_file_xasm(file, resout):
     disassemble_file(file, resout, asm_format="xasm")
 
 
+@pytest.mark.parametrize("methods, expected_stores", [((), 1), (("inner",), 0)])
+def test_dis_format_visits_each_code_object_once(methods, expected_stores):
+    code = compile("def inner(x): return x", "nested.py", "exec")
+    out = StringIO()
+    disco(PYTHON_VERSION_TRIPLE[:2], code, None, out=out, asm_format="dis", methods=methods)
+    listing = out.getvalue()
+    assert listing.count("STORE_NAME") == expected_stores
+    assert listing.count("LOAD_FAST") == 1
+
+
 def test_xasm_lambda_keeps_module_name():
     code = compile("identity = lambda x: x", "example.py", "exec")
     out = StringIO()
