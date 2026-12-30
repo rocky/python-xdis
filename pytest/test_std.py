@@ -290,6 +290,29 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
                     seen[inst.arg] = inst.argrepr
         assert seen == expected
 
+    @pytest.mark.parametrize(
+        "filename, expected",
+        [
+            ("bytecode_3.14/04_withas.pyc", {0: "__enter__", 1: "__exit__"}),
+            ("bytecode_3.14/10_async.pyc", {2: "__aenter__", 3: "__aexit__"}),
+        ],
+    )
+    def test_load_special_argrepr(filename, expected):
+        """LOAD_SPECIAL shows the name of the method it loads, as dis does."""
+        path = os.path.join(os.path.dirname(__file__), "..", "test", filename)
+        code = load_module(path)[3]
+        api = dis.make_std_api((3, 14))
+
+        seen = {}
+        todo = [code]
+        while todo:
+            co = todo.pop()
+            todo.extend(c for c in co.co_consts if hasattr(c, "co_code"))
+            for inst in api.get_instructions(co):
+                if inst.opname == "LOAD_SPECIAL":
+                    seen[inst.arg] = inst.argrepr
+        assert seen == expected
+
     def test_findlinestarts():
         actual = list(dis.findlinestarts(TEST_CODE))
         actual_len = len(actual)

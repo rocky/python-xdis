@@ -371,6 +371,14 @@ def format_LOAD_COMMON_CONSTANT_314(arg: int):
     return _common_constants[arg]
 
 
+# The operand of LOAD_SPECIAL indexes this list of method names.
+_special_method_names = ("__enter__", "__exit__", "__aenter__", "__aexit__")
+
+
+def format_LOAD_SPECIAL_314(arg: int) -> str:
+    return _special_method_names[arg]
+
+
 # 3.14 adds a flag for __annotate__
 FUNCTION_ATTR_FLAGS = opcode_313.FUNCTION_ATTR_FLAGS + ("annotate",)
 
@@ -383,6 +391,7 @@ opcode_arg_fmt = opcode_arg_fmt314 = {
     **opcode_313.opcode_arg_fmt313,
     **{"BINARY_OP": format_BINARY_OP_314},
     **{"LOAD_COMMON_CONSTANT": format_LOAD_COMMON_CONSTANT_314},
+    **{"LOAD_SPECIAL": format_LOAD_SPECIAL_314},
     **{"SET_FUNCTION_ATTRIBUTE": format_SET_FUNCTION_ATTRIBUTE_314},
 }
 
