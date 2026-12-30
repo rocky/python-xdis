@@ -6,6 +6,7 @@ from typing import List
 
 import pytest
 from xdis import disassemble_file
+from xdis.disasm import disco
 from xdis.version_info import IS_PYPY, PYTHON_VERSION_TRIPLE
 
 hextring_file = "testdata/01_hexstring-2.7-for3x.right"
@@ -22,6 +23,16 @@ def disassemble_file_extended_bytes(file, resout):
 
 def disassemble_file_xasm(file, resout):
     disassemble_file(file, resout, asm_format="xasm")
+
+
+def test_xasm_lambda_keeps_module_name():
+    code = compile("identity = lambda x: x", "example.py", "exec")
+    out = StringIO()
+    disco(PYTHON_VERSION_TRIPLE, code, None, out=out, asm_format="xasm")
+    names = re.findall(r"^# Method Name:\s+(\S+)", out.getvalue(), re.MULTILINE)
+    assert len(names) == 2
+    assert names[0].startswith("lambda_0x")
+    assert names[1] == "<module>"
 
 
 def run_check_disasm(test_tuple, function_to_test):
