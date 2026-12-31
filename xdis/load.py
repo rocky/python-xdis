@@ -432,7 +432,7 @@ def write_bytecode_file(
     else:
         fp.write(pack("<Hcc", magic_int, b"\r", b"\n"))
 
-    if compilation_ts:
+    if compilation_ts is not None:
         if isinstance(compilation_ts, datetime):
             fp.write(pack("<I", int(compilation_ts.timestamp())))
         elif isinstance(compilation_ts, int):
