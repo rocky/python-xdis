@@ -82,15 +82,18 @@ def main(format: str, method: tuple, show_source: bool, show_file_offsets, files
         # Some sanity checks
         if not osp.exists(path):
             sys.stderr.write("File name: '%s' doesn't exist\n" % path)
+            rc = 3
             continue
         elif not osp.isfile(path):
             sys.stderr.write("File name: '%s' isn't a file\n" % path)
+            rc = 3
             continue
         elif osp.getsize(path) < 50 and not path.endswith(".py"):
             sys.stderr.write(
                 "File name: '%s (%d bytes)' is too short to be a valid pyc file\n"
                 % (path, osp.getsize(path))
             )
+            rc = 3
             continue
 
         try:
