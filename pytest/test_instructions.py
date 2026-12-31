@@ -1,12 +1,17 @@
 """xdis.bytecode testing"""
 import dis
+import os.path as osp
 import sys
 
 import pytest
 from xdis import IS_GRAAL, IS_PYPY
 from xdis.bytecode import Bytecode
 from xdis.op_imports import get_opcode_module
-from xdis.version_info import PYTHON_IMPLEMENTATION, PYTHON_VERSION_TRIPLE
+from xdis.version_info import (
+    PYTHON_IMPLEMENTATION,
+    PYTHON_VERSION_TRIPLE,
+    PythonImplementation,
+)
 
 
 @pytest.mark.skipif(
@@ -225,6 +230,36 @@ def test_inst_jumps() -> None:
         # and removes a JUMP_ABSOLUTE.
         if PYTHON_VERSION_TRIPLE < (3, 10):
             assert seen_ja
+
+
+@pytest.mark.parametrize("version", ["3.13", "3.14"])
+def test_with_except_start_has_no_arg(version: str) -> None:
+    """WITH_EXCEPT_START takes no operand, even though in 3.13 its
+    opcode (44) equals HAVE_ARGUMENT. dis uses ``hasarg`` there, so
+    xdis should report arg None rather than the padding byte."""
+    from xdis.codetype.base import iscode
+    from xdis.load import load_module
+
+    test_pyc = osp.join(
+        osp.dirname(__file__), "..", "test", "bytecode_" + version, "03_async_await.pyc"
+    )
+    version_tuple, _, _, co, *_ = load_module(test_pyc)
+    opc = get_opcode_module(version_tuple, PythonImplementation.CPython)
+
+    def walk(code):
+        yield code
+        for const in code.co_consts:
+            if iscode(const):
+                yield from walk(const)
+
+    seen = 0
+    for code in walk(co):
+        for inst in Bytecode(code, opc):
+            if inst.opname == "WITH_EXCEPT_START":
+                seen += 1
+                assert not inst.has_arg
+                assert inst.arg is None
+    assert seen > 0
 
 
 if __name__ == "__main__":
