@@ -221,6 +221,16 @@ def prefer_double_quote(string: str) -> str:
     return string
 
 
+def _add_null_to_argrepr(argrepr: str, null: str, opc) -> str:
+    """Show where LOAD_GLOBAL, LOAD_ATTR and LOAD_SUPER_ATTR push the
+    extra NULL (or self). Before 3.13 it goes below the value;
+    from 3.13 on it goes above it, so it is shown after the name.
+    """
+    if opc.version_tuple >= (3, 13):
+        return f"{argrepr} + {null}"
+    return f"{null} + {argrepr}"
+
+
 def is_fixed_wordsize_bytecode(opc) -> bool:
     """
     Returns True if intructions in opc are fixed length (2 bytes)
@@ -340,15 +350,15 @@ def get_logical_instruction_at_offset(
                 elif opc.version_tuple >= (3, 11) and opname == "LOAD_GLOBAL":
                     argval, argrepr = get_name_info(arg >> 1, names)
                     if arg & 1:
-                        argrepr = "NULL + " + argrepr
+                        argrepr = _add_null_to_argrepr(argrepr, "NULL", opc)
                 elif opc.version_tuple >= (3, 12) and opname == "LOAD_ATTR":
                     argval, argrepr = get_name_info(arg >> 1, names)
                     if arg & 1:
-                        argrepr = "NULL|self + " + argrepr
+                        argrepr = _add_null_to_argrepr(argrepr, "NULL|self", opc)
                 elif opc.version_tuple >= (3, 12) and opname == "LOAD_SUPER_ATTR":
                     argval, argrepr = get_name_info(arg >> 2, names)
                     if arg & 1:
-                        argrepr = "NULL|self + " + argrepr
+                        argrepr = _add_null_to_argrepr(argrepr, "NULL|self", opc)
                 else:
                     argval, argrepr = get_name_info(arg, names)
             elif op in opc.JREL_OPS:

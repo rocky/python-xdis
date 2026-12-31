@@ -262,5 +262,46 @@ def test_with_except_start_has_no_arg(version: str) -> None:
     assert seen > 0
 
 
+@pytest.mark.parametrize("version", ["3.12", "3.13", "3.14"])
+def test_load_null_position_in_argrepr(version: str) -> None:
+    """Starting in 3.13 the NULL (or self) pushed by LOAD_GLOBAL,
+    LOAD_ATTR and LOAD_SUPER_ATTR goes above the loaded value, so dis
+    shows it after the name ("datetime + NULL") instead of before it."""
+    from xdis.codetype.base import iscode
+    from xdis.load import load_module
+
+    test_pyc = osp.join(
+        osp.dirname(__file__), "..", "test", "bytecode_" + version, "04_call_function.pyc"
+    )
+    version_tuple, _, _, co, *_ = load_module(test_pyc)
+    opc = get_opcode_module(version_tuple, PythonImplementation.CPython)
+
+    def walk(code):
+        yield code
+        for const in code.co_consts:
+            if iscode(const):
+                yield from walk(const)
+
+    argreprs = {
+        (inst.opname, inst.argrepr)
+        for code in walk(co)
+        for inst in Bytecode(code, opc)
+        if inst.opname in ("LOAD_GLOBAL", "LOAD_ATTR", "LOAD_SUPER_ATTR")
+        and inst.arg & 1
+    }
+
+    expected = [
+        ("LOAD_ATTR", "NULL|self", "get_context"),
+        ("LOAD_GLOBAL", "NULL", "datetime"),
+        ("LOAD_GLOBAL", "NULL", "timedelta"),
+        ("LOAD_GLOBAL", "NULL", "timezone"),
+        ("LOAD_SUPER_ATTR", "NULL|self", "__init__"),
+    ]
+    if version_tuple >= (3, 13):
+        assert argreprs == {(op, f"{name} + {null}") for op, null, name in expected}
+    else:
+        assert argreprs == {(op, f"{null} + {name}") for op, null, name in expected}
+
+
 if __name__ == "__main__":
     test_inst_jumps()
