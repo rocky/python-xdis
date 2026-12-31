@@ -191,7 +191,7 @@ def disco(
     opc = get_opcode(version_tuple, python_implementation, alternate_opmap, magic_int)
 
     if asm_format == "xasm":
-        disco_loop_asm_format(opc, version_tuple, co, real_out, {}, set([]))
+        disco_loop_asm_format(opc, version_tuple, co, real_out, {}, set(), methods)
     else:
         queue = deque([co])
         disco_loop(
@@ -285,7 +285,7 @@ def code_uniquify(basename, co_code) -> str:
 
 
 def disco_loop_asm_format(
-    opc, version_tuple: tuple, co, real_out, fn_name_map, all_fns
+    opc, version_tuple: tuple, co, real_out, fn_name_map, all_fns, methods: tuple = ()
 ) -> None:
     """Produces disassembly in a format more conducive to
     automatic assembly by producing inner modules before they are
@@ -293,6 +293,8 @@ def disco_loop_asm_format(
     use more stack space at runtime.
     """
 
+    # Match the original name before assigning unique assembler labels.
+    show_method = not_filtered(co, methods)
     co = codeType2Portable(co)
     co_name = co.co_name
     mapped_name = fn_name_map.get(co_name, co_name)
@@ -306,7 +308,7 @@ def disco_loop_asm_format(
                 c_compat = c
 
             disco_loop_asm_format(
-                opc, version_tuple, c_compat, real_out, fn_name_map, all_fns
+                opc, version_tuple, c_compat, real_out, fn_name_map, all_fns, methods
             )
 
             c_compat.freeze()
@@ -345,6 +347,9 @@ def disco_loop_asm_format(
 
     co = co.freeze()
     all_fns.add(co_name)
+    if not show_method:
+        return
+
     if co.co_name != "<module>" or co.co_filename:
         real_out.write(
             "\n"

@@ -35,6 +35,23 @@ def test_dis_format_visits_each_code_object_once(methods, expected_stores):
     assert listing.count("LOAD_FAST") == 1
 
 
+@pytest.mark.parametrize("methods, expected", [
+    (("inner",), ["inner"]),
+    (("outer", "inner"), ["inner", "outer"]),
+    (("missing",), []),
+])
+def test_xasm_filters_nested_methods(methods, expected):
+    code = compile(
+        "def outer():\n    def inner(): return 1\n    return inner\ndef other(): pass",
+        "example.py",
+        "exec",
+    )
+    out = StringIO()
+    disco(PYTHON_VERSION_TRIPLE[:2], code, None, out=out, asm_format="xasm", methods=methods)
+    names = re.findall(r"^# Method Name:\s+(\S+)", out.getvalue(), re.MULTILINE)
+    assert names == expected
+
+
 def test_xasm_lambda_keeps_module_name():
     code = compile("identity = lambda x: x", "example.py", "exec")
     out = StringIO()
