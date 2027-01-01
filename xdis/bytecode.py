@@ -463,6 +463,7 @@ def next_offset(op: int, opc, offset: int) -> int:
 def get_instructions_bytes(
     code_object,
     opc,
+    line_offset=0,
 ):
     """
     Iterate over the instructions in a bytecode string.
@@ -521,7 +522,7 @@ def get_instructions_bytes(
                 constants=constants,
                 cells=cells,
                 linestarts=line_starts,
-                line_offset=0,
+                line_offset=line_offset,
                 exception_entries=exception_entries,
                 labels=labels,
             )
@@ -574,7 +575,7 @@ class Bytecode:
 
     def __iter__(self):
         co = self.codeobj
-        return get_instructions_bytes(co, self.opc)
+        return get_instructions_bytes(co, self.opc, line_offset=self._line_offset)
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({self._original_object!r})"
@@ -695,11 +696,21 @@ class Bytecode:
         if self.opc.python_implementation == PythonImplementation.Graal:
             from xdis.bytecode_graal import get_instructions_bytes_graal
 
-            get_instructions_fn = get_instructions_bytes_graal
+            instruction_iter = get_instructions_bytes_graal(code_object, self.opc)
+            line_offset = 0
         else:
-            get_instructions_fn = get_instructions_bytes
+            instruction_iter = get_instructions_bytes(
+                code_object, self.opc, line_offset=line_offset
+            )
 
-        for instr in get_instructions_fn(code_object, self.opc):
+        if line_offset and line_starts is not None:
+            # Since 3.13, instructions without a source line have the line None.
+            line_starts = {
+                offset: None if line is None else line + line_offset
+                for offset, line in line_starts.items()
+            }
+
+        for instr in instruction_iter:
             # Python 1.x into early 2.0 uses SET_LINENO
             if last_was_set_lineno:
                 instr = Instruction(
@@ -721,7 +732,7 @@ class Bytecode:
                 )
             last_was_set_lineno = False
             if instr.opname == "SET_LINENO":
-                set_lineno_number = instr.argval
+                set_lineno_number = instr.argval + line_offset
                 last_was_set_lineno = True
 
             if instr.opname == "EXTENDED_ARG" and asm_format == "asm":
@@ -779,10 +790,14 @@ class Bytecode:
             )
             if new_source_line:
                 file.write("\n")
+                # The source text is at the line before it was shifted.
                 show_source_text(
-                    extended_arg_starts_line
-                    if extended_arg_starts_line
-                    else instr.starts_line
+                    (
+                        extended_arg_starts_line
+                        if extended_arg_starts_line
+                        else instr.starts_line
+                    )
+                    - line_offset
                 )
 
             is_current_instr = instr.offset == lasti
@@ -824,13 +839,11 @@ class Bytecode:
         Generates a series of Instruction named tuples giving the details of
         each operation in the supplied code.
 
-        If *first_line* is not None, it indicates the line number that should
-        be reported for the first source line in the disassembled code.
-        Otherwise, the source line information (if any) is taken directly from
-        the disassembled code object.
+        The constructor's *first_line* applies to this instance's code object.
         """
         co = get_code_object(x)
-        return get_instructions_bytes(co, self.opc)
+        line_offset = self._line_offset if co is self.codeobj else 0
+        return get_instructions_bytes(co, self.opc, line_offset=line_offset)
 
 
 def list2bytecode(
