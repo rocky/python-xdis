@@ -153,6 +153,46 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
         actual_len = len(actual)
         assert actual_len > 0
 
+    def test_distb_marks_last_instruction(stream_fixture):
+        def divide(divisor):
+            return 1 / divisor
+
+        with pytest.raises(ZeroDivisionError) as exc_info:
+            divide(0)
+
+        tb = exc_info.value.__traceback__
+        while tb.tb_next:
+            tb = tb.tb_next
+
+        dis.distb(tb, file=stream_fixture)
+        actual = stream_fixture.getvalue()
+        marked = [line for line in actual.splitlines() if "-->" in line]
+        assert len(marked) == 1
+        assert marked[0].split("-->", 1)[1].split()[0] == str(tb.tb_lasti)
+
+    def test_disassemble_marks_only_outer_code(stream_fixture):
+        def outer():
+            def inner():
+                return 1
+
+            return inner
+
+        code = outer.__code__
+        inner_offsets = {instr.offset for instr in dis.get_instructions(outer())}
+        lasti = next(
+            instr.offset for instr in dis.get_instructions(code)
+            if instr.offset in inner_offsets
+        )
+
+        with closing(six.StringIO()) as unmarked_stream:
+            dis.disassemble(code, file=unmarked_stream)
+            assert "-->" not in unmarked_stream.getvalue()
+
+        dis.disassemble(code, lasti, file=stream_fixture)
+        actual = stream_fixture.getvalue()
+        assert actual.count("-->") == 1
+        assert actual.index("-->") < actual.index("# Method Name:       inner")
+
     def test_dis_last_traceback(monkeypatch, traceback_fixture, stream_fixture):
         monkeypatch.setattr(sys, "last_traceback", traceback_fixture, raising=False)
         with closing(six.StringIO()) as expected_stream:
