@@ -229,6 +229,7 @@ class _StdApi:
             timestamp=None,
             out=file,
             python_implementation=self.python_implementation,
+            lasti=lasti,
         )
 
     def get_instructions(self, x):

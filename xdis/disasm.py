@@ -152,9 +152,14 @@ def disco(
     methods=tuple(),
     python_implementation=PYTHON_IMPLEMENTATION,
     file_offsets: dict = {},
+    *,
+    lasti: int = -1,
 ) -> None:
     """
     disassembles and deparses a given code block 'co'
+
+    lasti is the offset of the instruction to mark with "-->" in co; the
+    "xasm" format has no such mark and ignores it.
     """
 
     assert iscode(co)
@@ -205,6 +210,7 @@ def disco(
             methods=methods,
             file_offsets=file_offsets,
             is_unusual_bytecode=magic_int in GRAAL3_MAGICS,
+            lasti=lasti,
         )
 
 
@@ -219,6 +225,8 @@ def disco_loop(
     methods=(),
     file_offsets: dict = {},
     is_unusual_bytecode: bool = False,
+    *,
+    lasti: int = -1,
 ) -> None:
     """Disassembles a queue of code objects. If we discover
     another code object which will be found in co_consts, we add
@@ -228,10 +236,13 @@ def disco_loop(
     be defined before using them in other functions.
     However, this is not recursive and will overall lead to less
     memory consumption at run time.
+
+    lasti is the offset to mark in the first code object only.
     """
 
     while len(queue) > 0:
         co = queue.popleft()
+        current_offset, lasti = lasti, -1
         queue.extend(c for c in co.co_consts if iscode(c))
         if not_filtered(co, methods):
             if co.co_name not in ("<module>", "?"):
@@ -248,7 +259,7 @@ def disco_loop(
                     "dis requires disassembly from the same Python version: "
                     f"Bytecode is for {version_tuple[:2]}; Running:{PYTHON_VERSION_TRIPLE[:2]}"
                 )
-                dis.disassemble(co, lasti=-1, file=real_out)
+                dis.disassemble(co, lasti=current_offset, file=real_out)
                 continue
             elif (
                 is_unusual_bytecode
@@ -260,9 +271,11 @@ def disco_loop(
                     real_out.write(f"instruction bytecode:\n{co.co_code}\n")
 
             if opc.python_implementation == PythonImplementation.Graal:
-                bytecode = Bytecode_Graal(co, opc)
+                bytecode = Bytecode_Graal(co, opc, current_offset=current_offset)
             else:
-                bytecode = Bytecode(co, opc, dup_lines=dup_lines)
+                bytecode = Bytecode(
+                    co, opc, current_offset=current_offset, dup_lines=dup_lines
+                )
             real_out.write(
                 bytecode.dis(
                     asm_format=asm_format,
