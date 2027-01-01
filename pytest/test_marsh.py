@@ -1,14 +1,19 @@
 """Check that what xdis.marsh writes can be read back, by xdis and by Python."""
 
 import glob
+import importlib.util
 import marshal
 import os
+
+from datetime import datetime, timezone
 
 import pytest
 
 from xdis import iscode
 from xdis.codetype import codeType2Portable
+import xdis.load
 from xdis.load import load_module, write_bytecode_file
+from xdis.magics import magic2int
 from xdis.marsh import dumps
 from xdis.version_info import IS_GRAAL, IS_PYPY, PYTHON_VERSION_TRIPLE
 
@@ -76,6 +81,26 @@ def test_write_bytecode_file_roundtrip(version, tmp_path):
         assert as_tuple(load_module(new_path)[3]) == as_tuple(code), path
         checked += 1
     assert checked
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "expected"),
+    [(0, 0), (42, 42), (datetime(1970, 1, 1, tzinfo=timezone.utc), 0), (None, 1234)],
+)
+def test_write_bytecode_file_timestamp(timestamp, expected, tmp_path, monkeypatch):
+    if timestamp is None:
+        class FixedDatetime(datetime):
+            @classmethod
+            def now(cls):
+                return cls.fromtimestamp(1234, timezone.utc)
+
+        monkeypatch.setattr(xdis.load, "datetime", FixedDatetime)
+
+    path = str(tmp_path / "timestamp.pyc")
+    code = compile("answer = 42", "timestamp.py", "exec")
+    magic_int = magic2int(importlib.util.MAGIC_NUMBER)
+    write_bytecode_file(path, code, magic_int, compilation_ts=timestamp)
+    assert load_module(path)[1] == expected
 
 
 @pytest.mark.skipif(IS_PYPY or IS_GRAAL, reason="Compares with CPython's marshal")
