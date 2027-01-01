@@ -16,3 +16,14 @@ def test_invalid_input_fails_but_continues(tmp_path, invalid):
 
     assert result.exit_code == 3
     assert "Python bytecode 3.11" in result.output
+
+
+def test_xasm_of_python_1_5_bytecode():
+    """Python 1.5 code objects have no co_freevars or co_cellvars."""
+    pyc = Path(__file__).resolve().parents[1] / "test/bytecode_1.5/globals.pyc"
+
+    result = CliRunner().invoke(main, ["--format", "xasm", str(pyc)])
+
+    assert result.exit_code == 0, result.exception
+    assert "# Method Name:       f\n" in result.output
+    assert "CALL_FUNCTION        0 (0 positional, 0 named)" in result.output
