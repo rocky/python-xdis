@@ -153,6 +153,22 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
         actual_len = len(actual)
         assert actual_len > 0
 
+    def test_dis_last_traceback(monkeypatch, traceback_fixture, stream_fixture):
+        monkeypatch.setattr(sys, "last_traceback", traceback_fixture, raising=False)
+        with closing(six.StringIO()) as expected_stream:
+            dis.distb(file=expected_stream)
+            expected = expected_stream.getvalue()
+
+        dis.dis(file=stream_fixture)
+        actual = stream_fixture.getvalue()
+        assert actual
+        assert actual == expected
+
+    def test_dis_without_last_traceback(monkeypatch, stream_fixture):
+        monkeypatch.delattr(sys, "last_traceback", raising=False)
+        with pytest.raises(RuntimeError, match="^no last traceback to disassemble$"):
+            dis.dis(file=stream_fixture)
+
     # def test_disassemble(stream_fixture):
     #     dis.disassemble(TEST_CODE, file=stream_fixture)
     #     actual = stream_fixture.getvalue()[8:]
