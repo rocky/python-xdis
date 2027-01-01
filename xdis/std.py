@@ -201,6 +201,9 @@ class _StdApi:
         With no argument, disassemble the last traceback.
 
         """
+        if x is None:
+            self.distb(file=file)
+            return
         self._print(self.Bytecode(x).dis(), file)
 
     def distb(self, tb=None, file=None) -> None:
