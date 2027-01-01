@@ -1,11 +1,13 @@
 """Lossless Python 2 interned strings and context-sensitive references."""
 
 import io
+import marshal
 import os.path as osp
 from struct import pack
 
 import pytest
 from xdis.codetype.code313rust import Code313Rust
+from xdis.cross_types import LongTypeForPython3
 from xdis.load import load_module, load_module_from_file_object
 from xdis.magics import by_version, int2magic, magic2int
 from xdis.marsh import dumps
@@ -221,3 +223,32 @@ def test_magic_3531_invalid_code_type_raises_import_error():
     bad_pyc = int2magic(3531) + pack("<III", 0, 0, 0) + b"?" * 40
     with pytest.raises(ImportError, match="Ill-formed bytecode file"):
         load_module_from_file_object(io.BytesIO(bad_pyc), filename="bad3531.pyc")
+
+
+@pytest.mark.parametrize(
+    "version, expected_type, suffix",
+    (("2.7", LongTypeForPython3, "L"), ("3.13", int, "")),
+)
+@pytest.mark.parametrize(
+    "value",
+    (4294967295, -4294967296, 18446744073709551615),
+)
+def test_type_long_version_dependent_type(version, expected_type, suffix, value):
+    data = marshal.dumps(value, 2)
+    assert data[:1] == b"l"
+    result = reader(data, version).r_object()
+    assert result == value
+    assert type(result) is expected_type
+    assert repr(result) == f"{value}{suffix}"
+
+
+@pytest.mark.parametrize(
+    "version, expected_type, expected_repr",
+    (("2.7", LongTypeForPython3, "(4294967295L,)"), ("3.13", int, "(4294967295,)")),
+)
+def test_type_long_in_tuple(version, expected_type, expected_repr):
+    value = (4294967295,)
+    result = reader(marshal.dumps(value, 2), version).r_object()
+    assert result == value
+    assert type(result[0]) is expected_type
+    assert repr(result) == expected_repr

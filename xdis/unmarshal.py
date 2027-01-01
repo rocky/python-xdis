@@ -333,17 +333,16 @@ class VersionIndependentUnmarshaller:
     def t_long(self, save_ref, bytes_for_s: bool = False):
         n = self.read_int32()
         if n == 0:
-            return long(0)
+            return long(0) if self.version_triple < (3, 0) else 0
         size = abs(n)
-        d = long(0)
+        d = 0
         for j in range(size):
             md = self.read_int16()
-            # This operation and turn "d" from a long back
-            # into an int.
             d += md << j * 15
-            d = long(d)
         if n < 0:
-            d = long(d * -1)
+            d = -d
+        if self.version_triple < (3, 0):
+            d = long(d)
 
         return self.r_ref(d, save_ref)
 
