@@ -527,10 +527,20 @@ def format_SET_FUNCTION_ATTRIBUTE(flag: int) -> str:
     return ", ".join(s for i, s in enumerate(FUNCTION_ATTR_FLAGS) if flag & (1 << i))
 
 
+# The operand of CONVERT_VALUE indexes this tuple (it replaces the
+# conversion bits of FORMAT_VALUE, which 3.13 removed).
+_convert_value_names = ("", "str", "repr", "ascii")
+
+
+def format_CONVERT_VALUE(arg: int) -> str:
+    return _convert_value_names[arg]
+
+
 ### update formatting
 opcode_arg_fmt = opcode_arg_fmt313 = {
     **opcode_312.opcode_arg_fmt312,
     **{"CALL": format_CALL_METHOD},
+    **{"CONVERT_VALUE": format_CONVERT_VALUE},
     **{"SET_FUNCTION_ATTRIBUTE": format_SET_FUNCTION_ATTRIBUTE},
 }
 

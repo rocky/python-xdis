@@ -68,5 +68,32 @@ def test_jump_targets(pyc_path, code_name, expected):
     assert jumped_to <= marked
 
 
+# CONVERT_VALUE replaced the conversion bits of FORMAT_VALUE in 3.13;
+# dis shows its operand as "str", "repr" or "ascii".
+@pytest.mark.parametrize(
+    ("pyc_path", "expected"),
+    [
+        ("bytecode_3.13/10_fstring.pyc", [(34, 2, "repr")]),
+        ("bytecode_3.14/10_fstring.pyc", [(34, 2, "repr")]),
+    ],
+)
+def test_convert_value_argrepr(pyc_path, expected):
+    test_dir = osp.join(osp.dirname(osp.abspath(__file__)), "..", "test")
+    version_tuple, _, _, module_code, implementation = load_module(
+        osp.join(test_dir, pyc_path)
+    )[:5]
+    opc = get_opcode_module(version_tuple, implementation)
+
+    found = [
+        (inst.offset, inst.arg, inst.argrepr)
+        for inst in get_instructions_bytes(module_code, opc)
+        if inst.opname == "CONVERT_VALUE"
+    ]
+    assert found == expected
+
+    fmt = opc.opcode_arg_fmt["CONVERT_VALUE"]
+    assert [fmt(arg) for arg in range(4)] == ["", "str", "repr", "ascii"]
+
+
 if __name__ == "__main__":
     test_findlabels()
