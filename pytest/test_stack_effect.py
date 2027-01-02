@@ -199,5 +199,27 @@ def test_stack_effect_operand_dependent() -> None:
         assert xstack_effect(opc.opmap["BUILD_SLICE"], opc, 3) == -2
 
 
+def test_stack_effect_jump() -> None:
+    """Check stack effects that depend on whether the instruction jumps.
+    The values are from stack_effect() in Python/compile.c.
+    """
+    # opname: effects for jump=None, jump=True, and jump=False
+    effects = {"FOR_ITER": (1, -1, 1), "JUMP_IF_TRUE_OR_POP": (0, 0, -1)}
+    setup_effects = {"SETUP_FINALLY": (6, 6, 0), "SETUP_WITH": (6, 6, 1)}
+    for version, version_effects in (
+        ((3, 7), setup_effects),
+        ((3, 8), {"CALL_FINALLY": (1, 1, 0), **setup_effects}),
+        ((3, 10), {"SETUP_ASYNC_WITH": (5, 5, 0), **setup_effects}),
+        ((3, 11), {"SEND": (0, -1, 0)}),
+    ):
+        opc = get_opcode(version, False)
+        for opname, expected in {**effects, **version_effects}.items():
+            opcode = opc.opmap[opname]
+            for jump, effect in zip((None, True, False), expected):
+                assert (
+                    xstack_effect(opcode, opc, 4, jump) == effect
+                ), f"{opname} in {version} with jump={jump}"
+
+
 if __name__ == "__main__":
     test_stack_effect_fixed()
