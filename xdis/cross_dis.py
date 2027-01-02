@@ -493,6 +493,24 @@ def get_jump_target_maps(code, opc):
     return offset2prev
 
 
+# Stack effects that are smaller when the instruction jumps, or when it doesn't.
+# These are from stack_effect() in Python/compile.c of CPython 3.7 to 3.11.
+# Since 3.12, none of the real instructions depends on it.
+EFFECTS_WHEN_JUMPING = {
+    "FOR_ITER": -1,
+    "SEND": -1,
+}
+EFFECTS_WHEN_NOT_JUMPING = {
+    "CALL_FINALLY": 0,
+    "JUMP_IF_FALSE_OR_POP": -1,
+    "JUMP_IF_TRUE_OR_POP": -1,
+    "SETUP_ASYNC_WITH": 0,
+    "SETUP_EXCEPT": 0,
+    "SETUP_FINALLY": 0,
+    "SETUP_WITH": 1,
+}
+
+
 # In CPython, this is C code. We redo this in Python using the
 # information in opc.
 def xstack_effect(opcode, opc, oparg: int = 0, jump=None):
@@ -507,6 +525,11 @@ def xstack_effect(opcode, opc, oparg: int = 0, jump=None):
     version_tuple = opc.version_tuple
     pop, push = opc.oppop[opcode], opc.oppush[opcode]
     opname = opc.opname[opcode]
+    if jump is not None and (3, 7) <= version_tuple < (3, 12):
+        # The code below gives the larger of the two effects.
+        smaller_effects = EFFECTS_WHEN_JUMPING if jump else EFFECTS_WHEN_NOT_JUMPING
+        if opname in smaller_effects:
+            return smaller_effects[opname]
     if version_tuple >= (3, 0):
         if opname in "BUILD_CONST_KEY_MAP" and version_tuple >= (3, 12):
             return -oparg
