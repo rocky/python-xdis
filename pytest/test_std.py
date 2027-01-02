@@ -121,6 +121,73 @@ if PYTHON_VERSION_TRIPLE >= (3, 2) and not IS_GRAAL:
     def test_bytecode_first_line(bytecode_fixture):
         assert bytecode_fixture.first_line is not None
 
+    @pytest.fixture
+    def first_line_code():
+        def sample():
+            value = 1
+            return value
+
+        return sample.__code__
+
+    @pytest.fixture
+    def shifted_lines():
+        return ([100] if "RESUME" in dis.opmap else []) + [101, 102]
+
+    def test_bytecode_iter_first_line(first_line_code, shifted_lines):
+        instructions = dis.Bytecode(first_line_code, first_line=100)
+        assert [
+            i.starts_line for i in instructions if i.starts_line is not None
+        ] == shifted_lines
+
+    def test_bytecode_get_instructions_first_line(first_line_code, shifted_lines):
+        bytecode = dis.Bytecode(first_line_code, first_line=100)
+        instructions = bytecode.get_instructions(first_line_code)
+        assert [
+            i.starts_line for i in instructions if i.starts_line is not None
+        ] == shifted_lines
+
+    def test_bytecode_get_instructions_other_code():
+        # The two code objects are equal, but only one is the instance's own.
+        source = "x = 1\ny = 2"
+        code, other = (compile(source, name, "exec") for name in ("a.py", "b.py"))
+        instructions = dis.Bytecode(code, first_line=100).get_instructions(other)
+        assert [i.starts_line for i in instructions] == [
+            i.starts_line for i in dis.Bytecode(other)
+        ]
+
+    def test_get_instructions_first_line(first_line_code, shifted_lines):
+        instructions = dis.get_instructions(first_line_code, first_line=100)
+        assert [
+            i.starts_line for i in instructions if i.starts_line is not None
+        ] == shifted_lines
+
+    def test_bytecode_dis_first_line(first_line_code, shifted_lines):
+        actual = dis.Bytecode(first_line_code, first_line=100).dis()
+        assert [
+            int(line.split(":", 1)[0])
+            for line in actual.splitlines()
+            if line.split(":", 1)[0].strip().isdigit()
+        ] == shifted_lines
+
+    def test_bytecode_dis_first_line_with_source(first_line_code):
+        actual = dis.Bytecode(first_line_code, first_line=100).dis(show_source=True)
+        assert "# def sample():" in actual
+        assert "# value = 1\n101:" in actual
+        assert "# return value\n102:" in actual
+
+    def test_bytecode_dis_first_line_without_source_line():
+        def sample(path):
+            with open(path) as stream:
+                yield stream
+
+        start = sample.__code__.co_firstlineno
+        lines = [
+            [i.starts_line for i in bytecode if i.starts_line is not None]
+            for bytecode in (dis.Bytecode(sample), dis.Bytecode(sample, first_line=100))
+        ]
+        assert lines[1] == [line + 100 - start for line in lines[0]]
+        assert "102:" in dis.Bytecode(sample, first_line=100).dis()
+
     # def test_bytecode_dis(bytecode_fixture):
     #     assert bytecode_fixture.dis() == expected_dis
 
