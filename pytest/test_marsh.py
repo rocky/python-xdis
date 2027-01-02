@@ -6,6 +6,7 @@ import marshal
 import os
 
 from datetime import datetime, timezone
+from io import BytesIO
 
 import pytest
 
@@ -13,8 +14,9 @@ from xdis import iscode
 from xdis.codetype import codeType2Portable
 import xdis.load
 from xdis.load import load_module, write_bytecode_file
-from xdis.magics import magic2int
+from xdis.magics import by_version, magic2int
 from xdis.marsh import dumps
+from xdis.unmarshal import load_code
 from xdis.version_info import IS_GRAAL, IS_PYPY, PYTHON_VERSION_TRIPLE
 
 TEST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "test")
@@ -81,6 +83,25 @@ def test_write_bytecode_file_roundtrip(version, tmp_path):
         assert as_tuple(load_module(new_path)[3]) == as_tuple(code), path
         checked += 1
     assert checked
+
+
+@pytest.mark.parametrize("text", ["text", "caf\xe9", "\u4e2d\u56fd", "\U0001f600"])
+@pytest.mark.parametrize("type_code", [b"s", b"u"])
+def test_python2_strings(type_code, text):
+    """Python 2 str and unicode constants are written as they were read."""
+    data = text.encode("utf-8")
+    marshaled = type_code + len(data).to_bytes(4, "little") + data
+    value = load_code(BytesIO(marshaled), magic2int(by_version["2.7"]))
+    assert dumps(value, python_version=(2, 7)) == marshaled
+
+
+def test_python2_file_with_non_ascii_string(tmp_path):
+    path = os.path.join(TEST_DIR, "bytecode_2.7", "01_unicode.pyc")
+    _, timestamp, magic_int, code, *_ = load_module(path)
+    new_path = str(tmp_path / "01_unicode.pyc")
+    write_bytecode_file(new_path, code, magic_int, timestamp)
+    with open(path, "rb") as old, open(new_path, "rb") as new:
+        assert new.read() == old.read()
 
 
 @pytest.mark.parametrize(
