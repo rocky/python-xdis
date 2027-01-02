@@ -31,6 +31,7 @@ from types import CodeType, EllipsisType
 from typing import Any
 
 from xdis.codetype import Code2, Code3, Code15
+from xdis.cross_types import UnicodeForPython3
 from xdis.unmarshal import (
     FLAG_REF,
     TYPE_ASCII,
@@ -234,7 +235,7 @@ class _Marshaller:
 
         self.dump(x.co_freevars)
         self.dump(x.co_cellvars)
-        self.dump_string(x.co_filename)
+        self.dump_unicode(x.co_filename)
         self.dump_string(x.co_name)
         self.w_long(x.co_firstlineno)
         self.dump_string(x.co_lnotab)
@@ -449,6 +450,13 @@ class _Marshaller:
             # FIXME: probably need to save string somewhere
             # if it isn't in string table.
             type_code = TYPE_INTERNED if s in self.reference_objects else TYPE_STRING
+            if isinstance(s, UnicodeForPython3):
+                # A Python 2 Unicode string, its value is the UTF-8 data.
+                type_code = TYPE_UNICODE
+                s = s.value
+            elif isinstance(s, str):
+                # xdis.unmarshal decodes strings as UTF-8.
+                s = s.encode("utf-8", "surrogatepass")
         else:
             type_code = TYPE_UNICODE
             if isinstance(s, str):
